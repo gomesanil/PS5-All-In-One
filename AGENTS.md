@@ -1,0 +1,105 @@
+# AGENTS.md
+
+PS5 Download Manager is a payload for jailbroken PS5 consoles, written in C. The user pastes a link on a web page served by the console, and the PS5 downloads the file straight to a folder it chooses, using several connections at once to go faster. A small file manager on the same page lets the user pick folders, move, copy, paste and delete.
+
+This project is developed by AI agents with one human, the maintainer, who tests on a real PS5. This file is the source of truth for agents. `CLAUDE.md` only points here.
+
+It is a sibling of OmniPad CE (`../Omnipad`) and BlueBird (`../BlueBird`). The payload shell comes from there: log, notifications, the dashboard server, the Media tab tile and the build. ProsperoMgr (github.com/notmaj0r/ProsperoMgr) is a reference for how a PS5 file manager behaves. Never copy its code.
+
+## The main path
+
+Every change is judged against this path, as the user walks it:
+
+1. Download `PS5-Download-Manager.elf` from the GitHub release.
+2. Send it to the PS5 with a payload loader and start it. The notification "PS5 Download Manager running" appears, with the address of the page.
+3. Open the page: the tile in the Media tab, or `http://<PS5_IP>:8130` on a phone or PC.
+4. Paste a link, pick a folder, press Download. The download shows its speed and progress, and a notification says when it is done.
+5. Open the file manager, move the file where it belongs, delete what is not needed.
+
+## Read before working
+
+- `SPECS.md`: architecture, contracts, decisions and the build order. Read the section for the area you touch.
+- `README.md`: what users are told. Keep it true when behaviour changes.
+
+## How work is done
+
+1. Understand the request. If it touches behaviour on the console, read the PS5 log first (see "Reading the PS5").
+2. Work on a branch named `feat/...` or `fix/...` off `main`. `main` only holds what was validated on the PS5.
+3. Change the code following "Code style" below.
+4. Run the quality gate.
+5. Build a test ELF and hand it to the maintainer. Say plainly what was checked on the PC and what still needs the PS5.
+6. Commit in Conventional Commits, one logical change per commit.
+7. When the maintainer confirms it works on the PS5, merge into `main` (fast-forward), push, and delete the branch.
+
+Code that was written is not a path that was walked. Only the maintainer's test on the PS5 counts as walked.
+
+## Quality gate
+
+Run it in WSL Ubuntu, with the PS5 payload SDK in `/opt/ps5-payload-sdk`:
+
+```bash
+make test
+```
+
+```bash
+export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk && make
+```
+
+Both must pass, and the payload build must have no warnings. If you changed `web/index.html`, also check that its `<script>` parses with `node --check` and look at the page in the browser pane with the mock server.
+
+The gate never runs on a PS5. It does not prove that a download is fast on the console, that HTTPS works on every firmware, or that a file operation behaves on exFAT. A green gate is required, but it is not proof that the product works.
+
+## Test builds and releases
+
+- Test build: `make -f ps5.mk VERSION=<x.y.z-label> BUILD_NUM=<n>`. Rename the output to `dist/PS5-Download-Manager-b<n>-test-<topic>.elf` and remove copies it supersedes.
+- Release: only when the maintainer asks for one in the chat. Bump `src/version.h`, run the full gate after `make -f ps5.mk clean`, tag `vX.Y.Z` on `main`, and run `gh release create` with `dist/PS5-Download-Manager.elf`. Never mark it as a pre-release. Release notes in English and positive, listing as tested only what was tested on the PS5. Anything left open goes to the maintainer in the chat.
+
+## Reading the PS5
+
+- The agent cannot send payloads. The maintainer sends and starts them.
+- The page and API are at `http://<PS5_IP>:8130`. `GET /api/state` returns the downloads and file jobs. `GET /api/log` returns the last 32 KB of the log; page with `?since=<offset>` following the `X-Log-Offset` header.
+- A PS5 that answers ping while port 8130 times out usually means the IP changed. Ask the maintainer for the current one.
+
+## Hard rules
+
+- **The file manager only works inside the allowed roots** listed in `SPECS.md`. Every path is resolved and checked before any operation. System folders are never written to or deleted.
+- **Nothing is deleted without the user confirming it on the page.** There is no recycle bin on the PS5.
+- Never inject into or patch system processes. Never stop or kill another app's process: the payload replaces only its own running copy, found by its pid file.
+- Never send anything to a host the user did not paste. No telemetry.
+- No warnings in the payload build. Fix the code, don't suppress the warning.
+- Never bypass the gate, and never commit with it red.
+- No new dependency or vendored code without the maintainer asking for it. Vendored code keeps its licence and is listed in `docs/THIRD_PARTY.md`.
+- Nothing goes in without a caller. A function or route that production code never calls is not done. A test does not count as a caller.
+- Never add `Co-Authored-By` or any other AI authorship line to commits, PRs or releases.
+- Do not change files you were not asked to change. If a change outside the scope looks necessary, say so first.
+
+## Code style
+
+Only rules you can check by reading a diff.
+
+- Everything in the project is in English: code, comments, logs, docs, commits and releases. Text the user reads (page and notifications) is in English and Portuguese, following the console's language.
+- C11, `-Wall -Wextra`, no warnings. `snake_case` for functions and variables, `UPPER_CASE` for macros. Public functions carry their module prefix (`dl_*`, `fs_*`, `web_*`). Everything used by one file only is `static`.
+- One `.h` per module, holding only what other modules call, with a one-line comment per declaration.
+- Code that needs the PS5 goes inside `#ifdef __PROSPERO__`, with a host stub in `#else`, so the file still builds for host tests.
+- Comments only when the why is not obvious. When the console forced a decision, say what was seen and when: `/* ... (PS5, 3 Dec) */`.
+- Logging: `log_line("<module>: ...")`. Log what happened and the values that explain it. Never log full URLs with query strings: they often carry tokens. Log the host and path only.
+- Errors: functions return `0`/`1` (or `-1`/`0`) and log the cause where it happened. A failed download or file job ends in an error state the page shows, never silently.
+- Dashboard (`web/index.html`): one self-contained file, no external requests, no build step. Every visible string in both `I18N.pt` and `I18N.en`. Works in light and dark theme, at phone width, and on the PS5 browser.
+- Tests: plain C, a `main` that prints `<name>: N checks, M failures` and returns non-zero on failure, added to the `host-test` target. Name `test_<function>_<scenario>_<behaviour>`, with `/* arrange */`, `/* act */`, `/* assert */` comments.
+- Git: Conventional Commits in English (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`), one logical change per commit.
+
+## Repository map
+
+Planned layout. Update it as files land.
+
+| Path | What it is |
+|---|---|
+| `src/main.c` | Start-up, single instance, shutdown, start notification |
+| `src/dl.c` | Download queue and engine: probe, segments, workers, resume state |
+| `src/http.c` | HTTP/HTTPS client over the system libraries (`libSceHttp`, `libSceSsl`); host build uses plain sockets |
+| `src/fs.c` | File manager: roots, path checks, list, mkdir, rename, copy, move, delete, job worker |
+| `src/web.c`, `web/index.html` | Page server, HTTP API, and the single-file page (embedded at build time) |
+| `src/launcher.c` | Media tab tile |
+| `src/log.c`, `src/ui_text.c` | Log file, notifications and their texts |
+| `tests/` | Host tests (`make test`) |
+| `tools/` | Embedder, mock page server |

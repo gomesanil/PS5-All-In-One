@@ -1,0 +1,139 @@
+# SPECS.md
+
+## Product
+
+PS5 Download Manager runs as a payload on a jailbroken PS5. It downloads files from a pasted link straight to the console's storage, faster than a plain download by using several connections at once, and has a small file manager to put the files where they belong.
+
+In scope:
+- Direct HTTP and HTTPS links, with several connections per file when the server allows it.
+- A queue: pause, resume, cancel, retry. Downloads survive a payload restart and rest mode.
+- A file manager inside the allowed roots: browse, new folder, rename, copy, move, paste, delete.
+- A page on port 8130, also reachable from a Media tab tile, usable from a phone, a PC or the PS5 browser.
+- Page and notifications in English and Portuguese.
+
+Out of scope:
+- Torrents, Mega, and links that need a login or the browser's cookies.
+- Installing PKGs, saves, payload loading, or anything else ProsperoMgr does beyond files.
+- Archive extraction (zip, rar).
+- Uploading files from the PC to the console.
+
+## Why it is faster
+
+Many servers limit the speed of each connection. A download manager opens several connections to the same file, and each asks for its own part with `Range: bytes=start-end`. The engine works like this:
+
+1. Probe: a `GET` with `Range: bytes=0-0`. A `206` with `Content-Range` gives the size and says ranges work. A `200` means no ranges, and the file comes over one connection.
+2. Split the file into N segments, one per connection (default 8, set per download, max 16).
+3. Each worker downloads its segment and writes it at its offset with `pwrite`.
+4. When a worker finishes, it takes the second half of the largest segment still running, if that half is above a minimum size (1 MiB). Fast connections end up doing more of the file, and the end of the download is not stuck on one slow connection.
+5. A failed connection retries its segment from where it stopped, with backoff. Too many failures in a row mark the download as failed.
+
+HTTP/2 multiplexes requests over one TCP connection, which brings back the per-connection limit. Every worker uses its own HTTP/1.1 connection.
+
+## Architecture
+
+One process, with these threads:
+
+| Thread | Code | Does |
+|---|---|---|
+| main | `main.c` | Start-up, stop flag, rest-mode detection |
+| web | `web.c` | Page and API |
+| download scheduler | `dl.c` | Runs the queue, starts and stops workers, saves state every second |
+| download workers | `dl.c`, `http.c` | One per connection of a running download |
+| file jobs | `fs.c` | One job at a time: copy, move across filesystems, recursive delete |
+
+Shared state goes through small mutex-guarded structs. No thread holds a lock while doing network or disk I/O.
+
+### HTTP client
+
+`http.c` hides which library does the work behind a small interface: open a request with a URL and headers, read the status and headers, read the body, close. The PS5 build uses the system's `libSceHttp` with `libSceSsl` for HTTPS, so no TLS library is vendored. The host build uses plain sockets and only speaks HTTP, which is enough for tests against a local server.
+
+To confirm in step 0 of the build order: that `libSceHttp` sends a `Range` header and returns `206`, how many connections it holds at once and how big its memory pool must be, that redirects are followed, and that the firmware's certificate store accepts common hosts (GitHub, Cloudflare, Let's Encrypt sites). If the certificates fail on older firmware, the page gets a per-download option to skip verification, off by default.
+
+### Files on disk
+
+- A download writes to `<name>.part` in the chosen folder, next to `<name>.part.json`, its state: URL, size, ETag or Last-Modified, and the done ranges. On success the part file is renamed to `<name>` and the state is removed.
+- On resume, the server must answer with the same size and validator. If it changed, the download restarts from zero and the log says why.
+- A name that exists gets ` (1)`, ` (2)` before the extension.
+- The file name comes from `Content-Disposition`, then the last path segment of the final URL, then `download`. Characters exFAT refuses are replaced.
+
+### File manager
+
+- Allowed roots: `/data`, `/mnt/usb0` to `/mnt/usb7`, `/mnt/ext0`, `/mnt/ext1`. Only roots that are mounted show up, with free space.
+- Every path from the page goes through `realpath` and must stay inside a root. `..`, symlinks out of a root and the roots themselves as a target of delete or move are refused.
+- Rename and move on the same filesystem use `rename`. Move across filesystems is copy then delete, as a job with progress and cancel. A cancelled copy removes what it wrote.
+- Copy and paste: the page keeps the clipboard (cut or copy, list of paths); paste sends one job to the payload.
+- Delete is recursive and runs as a job. The page asks for confirmation every time, naming what will be deleted.
+- A folder with a download in progress cannot be moved or deleted.
+
+## Data on the console
+
+| Path on the PS5 | What |
+|---|---|
+| `/data/ps5dm/ps5dm.log` | Log, appended across runs |
+| `/data/ps5dm/ps5dm.pid`, `/data/ps5dm/stop` | Single-instance control |
+| `/data/ps5dm/queue.json` | The queue: every download and where its state file is |
+| `/data/ps5dm/settings.json` | Default folder, default connections, speed limit |
+| `/user/app/PSDM00001/sce_sys/` | Media tab tile: `param.json` (`deeplinkUri` `http://127.0.0.1:8130/`) and `icon0.png` |
+
+## Contracts
+
+HTTP on port 8130 (`web.c`). Bodies are JSON.
+
+| Route | Does |
+|---|---|
+| `GET /` | The page |
+| `GET /ping` | `ps5dm-ok`, with `Access-Control-Allow-Origin: *` |
+| `GET /api/state` | Version, console language, uptime, downloads (id, name, folder, size, done, speed, connections, state, error), running file job |
+| `POST /api/downloads` | `{url, dir, name?, connections?, insecure?}`. Returns the new id. `400` when the URL is not http/https or the folder is outside the roots. |
+| `POST /api/downloads/<id>/pause`, `/resume`, `/retry` | Change a download's state |
+| `DELETE /api/downloads/<id>[?file=1]` | Remove from the list; `file=1` also deletes the part file |
+| `GET /api/fs/roots` | Mounted roots with free and total space |
+| `GET /api/fs/list?path=` | Entries: name, type, size, modified time |
+| `POST /api/fs/mkdir` | `{path}` |
+| `POST /api/fs/rename` | `{path, name}` |
+| `POST /api/fs/paste` | `{op: "copy"|"move", from: [paths], to}`. Starts a job. |
+| `POST /api/fs/delete` | `{paths}`. Starts a job. |
+| `POST /api/fs/job/cancel` | Cancel the running job |
+| `GET /api/settings`, `POST /api/settings` | Default folder, connections, speed limit |
+| `GET /api/log[?since=N]` | Up to 32 KB of the log. `X-Log-Offset` says where the next read starts. |
+| `POST /api/exit` | Stop the payload. Running downloads are saved and resume on the next start. |
+
+Notifications: started (with the address), download finished, download failed.
+
+## Tests
+
+The policy is to test the main path only.
+
+- Host tests (`make test`) cover what runs without a PS5: the segment planner and the split rule, `Content-Range` and `Content-Disposition` parsing, file name cleaning, the state file round trip, and the path checks of the file manager.
+- `tests/test_dl_local.c` runs the real engine over the host HTTP client against a local server written in the test. The server can refuse ranges, cut connections, answer slowly per connection, and change the file between runs. It checks that the file comes out byte for byte, that resume keeps what was done, and that a changed file restarts.
+- File manager operations are tested on a temporary folder on the host.
+- Speed, HTTPS, and behaviour on exFAT and in rest mode are validated by the maintainer on a PS5. Commit messages and release notes say which parts were validated where.
+
+Reference for speed on the PS5, measured from `/api/state` on the same file and network:
+
+| File and host | Link | Connections | MB/s | Measured |
+|---|---|---|---|---|
+
+Add a row for each measurement. Compare 1 connection against the default.
+
+## Releases
+
+GitHub releases on `jpemendonca/PS5-Download-Manager`. Asset: `PS5-Download-Manager.elf`. A release is published only on the maintainer's explicit request. The steps are in `AGENTS.md`.
+
+## Build order
+
+Each step ends in a test ELF the maintainer runs on the PS5. Remove this section once step 5 is released.
+
+0. Spike. A throwaway ELF that, from a URL list in `/data/ps5dm/spike.txt`, tests `libSceHttp` on the console: HTTPS to GitHub, Cloudflare and a Let's Encrypt site, a `Range` request returning `206`, redirects, and the speed of 1, 4, 8 and 16 parallel connections to the same file, writing to `/data` and to a USB drive. Results go to the log. This settles the open points of "HTTP client" before the engine is written. It is not merged into `main`.
+1. Shell: start-up, single instance, log, start notification, page server with an empty page, Media tab tile, `/api/log`, `/api/exit`.
+2. Single-connection downloads: queue, folder picker on the page (roots and list only), progress, pause, cancel, finish notification.
+3. Multi-connection: probe, segments, split rule, retries, resume across restarts and rest mode, speed in the page.
+4. File manager: mkdir, rename, copy, move, paste, delete with confirmation, jobs with progress and cancel.
+5. Polish and release: settings, Portuguese texts, README with screenshots, first release.
+
+## Decisions
+
+- **2026-12-01: reuse the OmniPad and BlueBird shell, licence GPL-3.0.** Log, notifications, page server, tile and build come from those projects, which are GPL-3.0, so this project is too.
+- **2026-12-01: ProsperoMgr is a reference only.** Its behaviour guides the file manager; none of its code is copied.
+- **2026-12-01: HTTPS through the system libraries.** The PS5 already ships `libSceHttp` and `libSceSsl`, and the payload SDK has a sample that uses them, so no TLS library is vendored. To be confirmed by the step 0 spike.
+- **2026-12-01: one HTTP/1.1 connection per worker,** never HTTP/2, so each segment gets its own TCP connection.
