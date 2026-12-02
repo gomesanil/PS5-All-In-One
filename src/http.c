@@ -354,7 +354,7 @@ static int g_roots_der_tried;
 static pthread_mutex_t g_roots_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* The receive buffer each connection asks for. The PS5 gives 64 KB, which held a connection near
- * 1 MB/s from a far server (Vikingfile, 13.60, 1 Dec), and grants at most 512 KB (ps5-patchdl
+ * 1 MB/s from a far server (PS5 13.60, 1 Dec), and grants at most 512 KB (ps5-patchdl
  * issue 17, 13.60, Oct). */
 #define RCVBUF_WANT  (512 * 1024)
 
