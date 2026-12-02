@@ -5,7 +5,7 @@
 
 #include <stddef.h>
 
-#define DL_MAX_CONNS 16
+#define DL_MAX_CONNS 32
 
 /* Loads the queue from state_dir/queue.json and starts the scheduler. Returns 1 on success. */
 int dl_init(const char *state_dir);

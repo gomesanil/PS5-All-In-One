@@ -17,7 +17,9 @@
 #define MAX_DL        64
 #define MAX_SEG       64
 #define MIN_SPLIT     (1024LL * 1024)       /* a split leaves at least this much to each side */
-#define BUF_SIZE      (256 * 1024)
+/* Bytes gathered before each write: writing every small read capped a PS5 downloader near 8 MB/s,
+ * 1 MiB writes reached 137 MB/s (ps5-patchdl issue 17, PS5 13.60, Oct) */
+#define BUF_SIZE      (1024 * 1024)
 #define MAX_TRIES     6                     /* failures in a row before a connection gives up */
 #define MAX_ROUNDS    2                     /* rounds of connections with no progress before failing */
 #define SPACE_MARGIN  (16LL * 1024 * 1024)
@@ -60,6 +62,7 @@ struct dl {
     seg_t seg[MAX_SEG];
     int nseg;
     long long done;
+    long long recv;             /* bytes received, written or not, for the speed */
     /* while it runs */
     int active, accepted, refused;
     double speed, avg;
@@ -412,31 +415,41 @@ static int work_segment(worker_t *w, int si, char *buf)
         if (d->active > d->accepted) d->accepted = d->active;
         pthread_mutex_unlock(&g_lock);
 
-        long long got = 0;
-        int ended = 0, broken = 0;
-        while (!d->stop) {
-            int n = http_read(c, buf, BUF_SIZE);
-            if (n == 0) {
-                ended = 1;
-                break;
+        /* Reads gather in buf and are written in one go when it is full, when the segment ends
+         * and when the connection stops. The segment's pos (what the state file calls done) moves
+         * only when bytes are on disk. */
+        long long got = 0, at = pos;
+        size_t fill = 0;
+        int ended = 0, broken = 0, seg_done = 0;
+        while (!seg_done) {
+            int n = d->stop ? 0 : http_read(c, buf + fill, BUF_SIZE - fill);
+            if (n > 0) {
+                fill += (size_t)n;
+                pthread_mutex_lock(&g_lock);
+                d->recv += n;
+                pthread_mutex_unlock(&g_lock);
             }
-            if (n < 0) {
-                broken = 1;
-                break;
+            if (n == 0 && !d->stop) ended = 1;
+            if (n < 0) broken = 1;
+            if (fill == BUF_SIZE || n <= 0) {
+                pthread_mutex_lock(&g_lock);
+                long long e = d->seg[si].end;
+                pthread_mutex_unlock(&g_lock);
+                long long k = (long long)fill;
+                if (e >= 0 && at + k - 1 > e) k = e - at + 1;  /* split off while reading */
+                if (k > 0 && !write_at(d, buf, k, at)) break;
+                if (k > 0) {
+                    pthread_mutex_lock(&g_lock);
+                    d->seg[si].pos = at + k;
+                    d->done += k;
+                    pthread_mutex_unlock(&g_lock);
+                    got += k;
+                }
+                at += (long long)fill;
+                fill = 0;
+                if (e >= 0 && at > e) seg_done = 1;
             }
-            pthread_mutex_lock(&g_lock);
-            long long p = d->seg[si].pos, e = d->seg[si].end;
-            pthread_mutex_unlock(&g_lock);
-            if (e >= 0 && p > e) break;  /* split off while reading */
-            long long k = n;
-            if (e >= 0 && p + k - 1 > e) k = e - p + 1;
-            if (!write_at(d, buf, k, p)) break;
-            pthread_mutex_lock(&g_lock);
-            d->seg[si].pos += k;
-            d->done += k;
-            pthread_mutex_unlock(&g_lock);
-            got += k;
-            if (e >= 0 && p + k > e) break;  /* its part is done (or was split off) */
+            if (n <= 0) break;
         }
 
         pthread_mutex_lock(&g_lock);
@@ -509,7 +522,8 @@ static void fail(dl_t *d, const char *msg, int cert)
     snprintf(d->error, sizeof(d->error), "%s", msg);
     d->cert_error = cert;
     d->speed = 0;
-    snprintf(name, sizeof(name), "%s", d->name[0] ? d->name : "download");
+    if (d->name[0]) snprintf(name, sizeof(name), "%s", d->name);
+    else host_of(d->url, name, sizeof(name));
     g_dirty = 1;
     pthread_mutex_unlock(&g_lock);
     log_line("dl %d: failed: %s", d->id, msg);
@@ -671,6 +685,7 @@ static void run(dl_t *d)
     /* 4. Connections, in rounds: a round that ends with work left and some progress starts another
      * with as many connections as the server took */
     long long done_at_start = d->done, last_save = now_ms();
+    d->recv = d->done;
     long long samples_t[8], samples_b[8];
     int ns = 0, rounds_idle = 0, nworkers = ranges ? d->conns : 1;
     for (;;) {
@@ -701,11 +716,11 @@ static void run(dl_t *d)
                 ns = 7;
             }
             samples_t[ns] = now;
-            samples_b[ns] = d->done;
+            samples_b[ns] = d->recv;
             ns++;
             if (ns > 1 && samples_t[ns - 1] > samples_t[0])
                 d->speed = (double)(samples_b[ns - 1] - samples_b[0]) * 1000.0 / (double)(samples_t[ns - 1] - samples_t[0]);
-            if (now > t_start) d->avg = (double)(d->done - done_at_start) * 1000.0 / (double)(now - t_start);
+            if (now > t_start) d->avg = (double)(d->recv - done_at_start) * 1000.0 / (double)(now - t_start);
             pthread_mutex_unlock(&g_lock);
             if (now - last_save >= 2000) {
                 save_part(d);

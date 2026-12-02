@@ -260,6 +260,8 @@ int sceHttpsFreeCaList(int http_ctx, ca_list_t *list);
 /* Never sceHttpsDisableOption: on the console it does not return and takes the process with it
  * (PS5 13.60, spike, 1 Dec). Skipping verification is an SSL callback that accepts. */
 
+#include <sys/socket.h>
+
 #define HTTP_VER_1_1      2
 #define HEADER_OVERWRITE  0
 #define NET_POOL   (256 * 1024)
@@ -278,6 +280,45 @@ static int g_ssl_ctx = -1;
 static int g_roots = -1;
 static int g_roots_der_tried;
 static pthread_mutex_t g_roots_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The receive buffer each connection asks for. The PS5 gives 64 KB, which held a connection near
+ * 1 MB/s from a far server (Vikingfile, 13.60, 1 Dec), and grants at most 512 KB (ps5-patchdl
+ * issue 17, 13.60, Oct). */
+#define RCVBUF_WANT  (512 * 1024)
+
+static int g_rcvbuf_logs;
+
+/* libSceHttp opens its sockets itself and how to reach them before connect is not known, so the
+ * connected TCP sockets of this process get the larger buffer right after the request is sent.
+ * Only the receive buffer of our own sockets is touched, and only upwards. */
+static void raise_rcvbuf(void)
+{
+    int found = 0, raised = 0, before = 0, after = 0;
+    for (int fd = 3; fd < 1024; fd++) {
+        int type = 0, cur = 0;
+        socklen_t len = sizeof(type);
+        struct sockaddr_storage peer;
+        socklen_t plen = sizeof(peer);
+        if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &len) != 0 || type != SOCK_STREAM) continue;
+        if (getpeername(fd, (struct sockaddr *)&peer, &plen) != 0) continue;
+        found++;
+        len = sizeof(cur);
+        if (getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &cur, &len) != 0 || cur >= RCVBUF_WANT) continue;
+        int want = RCVBUF_WANT;
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &want, sizeof(want));
+        int now = 0;
+        len = sizeof(now);
+        getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &now, &len);
+        if (now > cur) raised++;
+        before = cur;
+        after = now;
+    }
+    if (g_rcvbuf_logs < 4) {
+        g_rcvbuf_logs++;
+        log_line("http: receive buffers: %d connected socket(s), %d raised (last %d KB -> %d KB)", found, raised,
+                 before / 1024, after / 1024);
+    }
+}
 
 static int accept_any(int ssl_ctx, unsigned int verify_err, void *const certs[], int cert_num, void *arg)
 {
@@ -507,6 +548,7 @@ static http_conn_t *open_once(const char *url, const char *range, int insecure, 
         conn_free(c);
         return NULL;
     }
+    raise_rcvbuf();
     r = sceHttpGetStatusCode(c->req, &c->status);
     if (r < 0) {
         snprintf(info->error, sizeof(info->error), "%s: bad answer (0x%08x)", host, (unsigned)r);
