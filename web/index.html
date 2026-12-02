@@ -91,6 +91,13 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
 .modal ul { margin: 8px 0; padding-left: 20px; word-break: break-all; }
 .modal .actions { justify-content: flex-end; }
 .picker { max-height: 45vh; overflow: auto; }
+.phone { display: flex; gap: 16px; align-items: center; }
+.phone .qr { flex: none; width: 148px; height: 148px; background: #fff; border-radius: 10px; padding: 6px; }
+.phone .qr svg { width: 100%; height: 100%; display: block; }
+.phone h2 { margin-bottom: 6px; }
+.phone p { margin: 0; color: var(--mute); }
+.phone .addr { font-family: ui-monospace, Consolas, monospace; color: var(--ink); font-weight: 700; word-break: break-all; margin-top: 6px; }
+@media (max-width: 640px) { .phone { display: none !important; } }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -110,6 +117,14 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
 <main>
   <section id="page-dl">
     <div class="banner warn" id="cert-banner" hidden data-t="certs_missing"></div>
+    <div class="card phone" id="phone-card" hidden>
+      <div class="qr" id="qr" aria-hidden="true"></div>
+      <div>
+        <h2 data-t="phone_title"></h2>
+        <p data-t="phone_text"></p>
+        <p class="addr" id="phone-addr"></p>
+      </div>
+    </div>
     <div class="card">
       <h2 data-t="new_download"></h2>
       <label for="url" data-t="link"></label>
@@ -214,6 +229,8 @@ const I18N = {
     pick_title: "Choose the folder", pick_this: "Use this folder", folder_set: "Downloads will go to {path}",
     exit: "Stop the payload", confirm_exit_t: "Stop PS5 Download Manager?", confirm_exit: "Running downloads are saved and resume on the next start.",
     yes_exit: "Stop", stopped: "The payload stopped. Send the ELF again to use it.", offline: "No answer from the PS5.",
+    phone_title: "Use it on your phone",
+    phone_text: "Point the phone's camera at the code, or type the address below. Paste the download link there: the PS5 downloads it and both screens show the progress.",
     lang_name: "English",
   },
   pt: {
@@ -248,6 +265,8 @@ const I18N = {
     pick_title: "Escolha a pasta", pick_this: "Usar esta pasta", folder_set: "Os downloads vão para {path}",
     exit: "Parar o payload", confirm_exit_t: "Parar o PS5 Download Manager?", confirm_exit: "Os downloads em andamento são salvos e continuam no próximo início.",
     yes_exit: "Parar", stopped: "O payload parou. Mande o ELF de novo para usar.", offline: "O PS5 não responde.",
+    phone_title: "Use no celular",
+    phone_text: "Aponte a câmera do celular para o código, ou digite o endereço abaixo. Cole o link do download por lá: o PS5 baixa e as duas telas mostram o progresso.",
     lang_name: "Português",
   },
 };
@@ -295,6 +314,179 @@ async function api(method, path, body) {
   try { data = await r.json(); } catch (e) { data = null; }
   if (!r.ok || (data && data.ok === false)) throw new Error((data && data.error) || ("HTTP " + r.status));
   return data;
+}
+
+/* ---------- QR code (byte mode, error correction level M, versions 1 to 10) ---------- */
+const QR_ECC_PER_BLOCK = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26];
+const QR_BLOCKS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+function qrRawModules(v) {
+  let n = (16 * v + 128) * v + 64;
+  if (v >= 2) { const a = Math.floor(v / 7) + 2; n -= (25 * a - 10) * a - 55; if (v >= 7) n -= 36; }
+  return n;
+}
+function qrDataCodewords(v) { return Math.floor(qrRawModules(v) / 8) - QR_ECC_PER_BLOCK[v] * QR_BLOCKS[v]; }
+function qrGfMul(x, y) {
+  let z = 0;
+  for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11d); z ^= ((y >>> i) & 1) * x; }
+  return z & 0xff;
+}
+function qrRsDivisor(degree) {
+  const r = [];
+  for (let i = 0; i < degree - 1; i++) r.push(0);
+  r.push(1);
+  let root = 1;
+  for (let i = 0; i < degree; i++) {
+    for (let j = 0; j < r.length; j++) { r[j] = qrGfMul(r[j], root); if (j + 1 < r.length) r[j] ^= r[j + 1]; }
+    root = qrGfMul(root, 0x02);
+  }
+  return r;
+}
+function qrRsRemainder(data, div) {
+  const r = div.map(function () { return 0; });
+  data.forEach(function (b) {
+    const f = b ^ r.shift();
+    r.push(0);
+    div.forEach(function (c, i) { r[i] ^= qrGfMul(c, f); });
+  });
+  return r;
+}
+/* The modules of a QR code for text, true for dark, or null when it is too long */
+function qrEncode(text) {
+  const bytes = Array.from(unescape(encodeURIComponent(text)), function (c) { return c.charCodeAt(0); });
+  let v = 1;
+  const countBits = function (ver) { return ver < 10 ? 8 : 16; };  /* the length field grows at version 10 */
+  while (v <= 10 && 4 + countBits(v) + bytes.length * 8 > qrDataCodewords(v) * 8) v++;
+  if (v > 10) return null;
+  const bits = [];
+  const put = function (val, len) { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+  put(4, 4); put(bytes.length, countBits(v)); bytes.forEach(function (b) { put(b, 8); });
+  const cap = qrDataCodewords(v) * 8;
+  put(0, Math.min(4, cap - bits.length));
+  put(0, (8 - bits.length % 8) % 8);
+  for (let pad = 0xec; bits.length < cap; pad ^= 0xec ^ 0x11) put(pad, 8);
+  const data = [];
+  for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(""), 2));
+  /* Blocks with their error correction, interleaved */
+  const nb = QR_BLOCKS[v], ecl = QR_ECC_PER_BLOCK[v], raw = Math.floor(qrRawModules(v) / 8);
+  const shortLen = Math.floor(raw / nb), nShort = nb - raw % nb, div = qrRsDivisor(ecl), blocks = [];
+  for (let i = 0, k = 0; i < nb; i++) {
+    const dat = data.slice(k, k + shortLen - ecl + (i < nShort ? 0 : 1));
+    k += dat.length;
+    const ecc = qrRsRemainder(dat, div);
+    if (i < nShort) dat.push(0);
+    blocks.push(dat.concat(ecc));
+  }
+  const words = [];
+  for (let i = 0; i < blocks[0].length; i++)
+    blocks.forEach(function (b, j) { if (i !== shortLen - ecl || j >= nShort) words.push(b[i]); });
+  /* Fixed patterns */
+  const size = v * 4 + 17, m = [], fn = [];
+  for (let y = 0; y < size; y++) { m.push(new Array(size).fill(false)); fn.push(new Array(size).fill(false)); }
+  const set = function (x, y, dark) { m[y][x] = dark; fn[y][x] = true; };
+  for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+  const finder = function (cx, cy) {
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy;
+      if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+    }
+  };
+  finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+  if (v >= 2) {
+    const na = Math.floor(v / 7) + 2, step = Math.ceil((v * 4 + 4) / (na * 2 - 2)) * 2, pos = [6];
+    for (let p = size - 7; pos.length < na; p -= step) pos.splice(1, 0, p);
+    pos.forEach(function (ax, i) {
+      pos.forEach(function (ay, j) {
+        if ((i === 0 && j === 0) || (i === 0 && j === na - 1) || (i === na - 1 && j === 0)) return;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      });
+    });
+  }
+  const format = function (mask, onlyDraw) {
+    const d = mask;  /* level M is 00 in the two high bits */
+    let r = d;
+    for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+    const b = ((d << 10) | r) ^ 0x5412, bit = function (i) { return ((b >>> i) & 1) !== 0; };
+    const draw = onlyDraw ? function (x, y, dk) { m[y][x] = dk; } : set;
+    for (let i = 0; i <= 5; i++) draw(8, i, bit(i));
+    draw(8, 7, bit(6)); draw(8, 8, bit(7)); draw(7, 8, bit(8));
+    for (let i = 9; i < 15; i++) draw(14 - i, 8, bit(i));
+    for (let i = 0; i < 8; i++) draw(size - 1 - i, 8, bit(i));
+    for (let i = 8; i < 15; i++) draw(8, size - 15 + i, bit(i));
+    draw(8, size - 8, true);
+  };
+  format(0, false);
+  if (v >= 7) {
+    let r = v;
+    for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25);
+    const b = (v << 12) | r;
+    for (let i = 0; i < 18; i++) {
+      const dk = ((b >>> i) & 1) !== 0, a = size - 11 + i % 3, c = Math.floor(i / 3);
+      set(a, c, dk); set(c, a, dk);
+    }
+  }
+  /* Data, in the zigzag order */
+  let n = 0;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+      const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+      if (!fn[y][x] && n < words.length * 8) { m[y][x] = ((words[n >>> 3] >>> (7 - (n & 7))) & 1) !== 0; n++; }
+    }
+  }
+  const masks = [
+    function (x, y) { return (x + y) % 2 === 0; }, function (x, y) { return y % 2 === 0; },
+    function (x) { return x % 3 === 0; }, function (x, y) { return (x + y) % 3 === 0; },
+    function (x, y) { return (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0; },
+    function (x, y) { return x * y % 2 + x * y % 3 === 0; },
+    function (x, y) { return (x * y % 2 + x * y % 3) % 2 === 0; },
+    function (x, y) { return ((x + y) % 2 + x * y % 3) % 2 === 0; },
+  ];
+  const apply = function (k) {
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y][x] && masks[k](x, y)) m[y][x] = !m[y][x];
+  };
+  /* The mask with the fewest long runs and 2x2 blocks, and the best dark/light balance */
+  const penalty = function () {
+    let p = 0, dark = 0;
+    for (let a = 0; a < size; a++) {
+      let rx = 1, ry = 1;
+      for (let b = 0; b < size; b++) {
+        if (m[a][b]) dark++;
+        if (b > 0) {
+          if (m[a][b] === m[a][b - 1]) { rx++; if (rx === 5) p += 3; else if (rx > 5) p++; } else rx = 1;
+          if (m[b][a] === m[b - 1][a]) { ry++; if (ry === 5) p += 3; else if (ry > 5) p++; } else ry = 1;
+        }
+        if (a > 0 && b > 0 && m[a][b] === m[a - 1][b] && m[a][b] === m[a][b - 1] && m[a][b] === m[a - 1][b - 1]) p += 3;
+      }
+    }
+    return p + Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size)) * 10;
+  };
+  let best = 0, bestP = Infinity;
+  for (let k = 0; k < 8; k++) {
+    apply(k); format(k, true);
+    const p = penalty();
+    if (p < bestP) { bestP = p; best = k; }
+    apply(k);
+  }
+  apply(best); format(best, true);
+  return m;
+}
+function qrSvg(text) {
+  const m = qrEncode(text);
+  if (!m) return "";
+  const n = m.length, q = 4;
+  let d = "";
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (m[y][x]) d += "M" + (x + q) + " " + (y + q) + "h1v1h-1z";
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (n + 2 * q) + " " + (n + 2 * q) +
+    '" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="' + d + '" fill="#000"/></svg>';
+}
+let qrFor = "";
+function renderPhone() {
+  const addr = state && state.address;
+  $("phone-card").hidden = !addr;
+  if (!addr || addr === qrFor) return;
+  qrFor = addr;
+  $("qr").innerHTML = qrSvg(addr);
+  $("phone-addr").textContent = addr;
 }
 
 /* ---------- modal ---------- */
@@ -354,6 +546,7 @@ async function poll() {
     if (!langFromUser && state.lang && state.lang !== lang) { lang = state.lang; applyLang(); }
     $("ver").textContent = "v" + state.version;
     $("cert-banner").hidden = !(state.roots_loaded < 0);
+    renderPhone();
     renderDownloads(); renderJob();
   } catch (e) {
     online = false;
@@ -646,7 +839,9 @@ $("exit").onclick = async function () {
 applyLang();
 showFolder();
 poll();
-setInterval(function () { if (!document.hidden) { poll(); if (tab === "log") loadLog(false); } }, 1000);
+/* Every second, visible or not: the PS5's browser may call a page on screen hidden, which froze
+ * the progress there */
+setInterval(function () { poll(); if (tab === "log") loadLog(false); }, 1000);
 </script>
 </body>
 </html>
