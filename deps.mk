@@ -14,7 +14,7 @@ DEPS_INC := -Isrc/deps -I$(LA) -I$(XZ)/liblzma/api -I$(Z) -I$(ZSTD) -I$(MBED)/in
 LA_C := $(addprefix $(LA)/archive_, acl.c check_magic.c crc32.c cryptor.c random.c hmac.c entry.c entry_sparse.c \
         entry_stat.c entry_strmode.c entry_xattr.c options.c ppmd7.c ppmd8.c rb.c read.c read_add_passphrase.c \
         read_open_memory.c read_set_options.c read_support_filter_none.c read_support_format_7zip.c \
-        read_support_format_rar.c read_support_format_rar5.c read_support_format_zip.c string.c string_sprintf.c time.c \
+        read_support_format_rar.c read_support_format_rar5.c read_support_format_tar.c read_support_format_zip.c string.c string_sprintf.c time.c \
         util.c virtual.c blake2s_ref.c blake2sp_ref.c)
 XZ_L := $(XZ)/liblzma
 XZ_C := $(addprefix $(XZ_L)/common/, common.c filter_common.c filter_decoder.c easy_preset.c vli_decoder.c vli_size.c \

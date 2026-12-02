@@ -24,6 +24,9 @@ typedef struct {
     uint8_t key[32];
 } arc_mac_t;
 
+/* What the plain file is: a zip, rar or 7z, or a tar, packed or not */
+enum { ARC_FILES, ARC_TAR, ARC_TAR_GZ, ARC_TAR_XZ };
+
 /* An archive as one plain, readable file: parts joined, encryption removed */
 typedef struct arc arc_t;
 
@@ -38,6 +41,9 @@ long long arc_size(const arc_t *a);
 
 /* Sum of the unpacked sizes; *known is 0 when a file does not tell its size. */
 long long arc_unpacked(const arc_t *a, int *known);
+
+/* One of ARC_FILES, ARC_TAR, ARC_TAR_GZ and ARC_TAR_XZ. A tar tells no sizes before it is read. */
+int arc_pack(const arc_t *a);
 
 /* The largest file in it. */
 long long arc_largest(const arc_t *a);

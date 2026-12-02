@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Makes tests/archives on Windows with the installed WinRAR and 7-Zip: every format, with and without a
 password, whole and in parts, plus damaged and incomplete ones. Not kept in the repository."""
+import gzip
 import os
 import random
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -97,6 +99,32 @@ def main():
     want("span.zip", "-"), want("span.z01", "-")
     span("k-AES256.zip", "spanp")
     want("spanp.zip", PW)
+
+    # tar, plain and packed, as `tar -C plain .` makes it, with a link that is left out
+    def tar(name, mode):
+        with tarfile.open(OUT / name, mode) as t:
+            link = tarfile.TarInfo("./link")
+            link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+            t.add(plain, "./")
+            t.addfile(link)
+        return name
+
+    for name, mode in (("t.tar", "w"), ("t.tar.gz", "w:gz"), ("t.tgz", "w:gz"), ("t.tar.xz", "w:xz"), ("t.txz", "w:xz")):
+        want(tar(name, mode), "-")
+    gz = (OUT / "t.tar.gz").read_bytes()
+    for i in range(0, len(gz), 300 * 1024):
+        (OUT / f"tv.tar.gz.{i // (300 * 1024) + 1:03d}").write_bytes(gz[i:i + 300 * 1024])
+    want("tv.tar.gz.001", "-")
+    # one that says it is right but whose checksum at the end is not, and two cut ones
+    (OUT / "bad-t.tar.gz").write_bytes(gz[:-8] + bytes(4) + gz[-4:])
+    (OUT / "cut-t.tar.gz").write_bytes(gz[:len(gz) * 2 // 3])
+    (OUT / "cut-t.tar.xz").write_bytes((OUT / "t.tar.xz").read_bytes()[:-2000])
+    (OUT / "nottar.gz").write_bytes(gzip.compress(b"only some text, not a tar\n" * 100))
+    want("bad-t.tar.gz", "-", "damaged"), want("cut-t.tar.gz", "-", "damaged"), want("cut-t.tar.xz", "-", "damaged")
+    want("nottar.gz", "-", "damaged")
+    with tarfile.open(OUT / "evil.tar", "w") as t:
+        t.addfile(tarfile.TarInfo("../../escaped.txt"))
+    want("evil.tar", "-", "unsafe")
 
     # old names: .rar .r00 .r01
     for i, q in enumerate(sorted(OUT.glob("r5-vol-p.part*.rar"))):

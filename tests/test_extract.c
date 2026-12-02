@@ -26,12 +26,12 @@ static void check(int ok, const char *what)
 }
 
 /* Runs one extraction and returns "ok" or its error code; *err gets the message */
-static void extract(const char *path, const char *to, const char *pw, int del, char *code, char *err)
+static void extract(const char *path, const char *to, const char *pw, int sub, int del, char *code, char *err)
 {
     char state[16] = "";
     err[0] = 0;
     strcpy(code, "start");
-    if (!extract_start(path, to, pw, del, err, 190)) return;
+    if (!extract_start(path, to, pw, sub, del, err, 190)) return;
     for (int i = 0; i < 6000; i++) {
         jb_t b;
         jb_init(&b);
@@ -69,7 +69,7 @@ static void test_extract_list_each_archive_gives_expected(const char *dir, const
         snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir '%s'", out, out);
         run(cmd);
         /* act */
-        extract(path, out, strcmp(pw, "-") ? pw : "", 0, code, err);
+        extract(path, out, strcmp(pw, "-") ? pw : "", 1, 0, code, err);
         /* assert */
         snprintf(what, sizeof(what), "%s password=%s: wanted %s, got %s (%s)", file, pw, want, code, err);
         check(!strcmp(code, want), what);
@@ -89,6 +89,83 @@ static void test_extract_list_each_archive_gives_expected(const char *dir, const
     if (f) fclose(f);
 }
 
+static void test_extract_without_subfolder_fills_the_folder(const char *dir, const char *tmp)
+{
+    /* arrange */
+    char cmd[2600], path[700], out[700], code[32], err[200], what[300];
+    static const char *const files[] = { "r5-vol-p.part01.rar", "z.7z", "k.zip", "t.tar.gz" };
+    snprintf(out, sizeof(out), "%s/out", tmp);
+    for (int i = 0; i < 4; i++) {
+        snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
+        snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir '%s' && echo mine > '%s/mine.txt'", out, out, out);
+        run(cmd);
+        /* act */
+        extract(path, out, i == 0 ? "Senha123" : "", 0, 0, code, err);
+        /* assert */
+        snprintf(cmd, sizeof(cmd), "grep -q mine '%s/mine.txt' && rm '%s/mine.txt' && diff -rq '%s/plain' '%s' > /dev/null", out, out, dir, out);
+        snprintf(what, sizeof(what), "%s without a new folder: %s (%s)", files[i], code, err);
+        check(!strcmp(code, "ok") && run(cmd), what);
+    }
+    /* what exists is never replaced: the second time, every name is taken */
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir -p '%s/sub' && echo mine > '%s/text.txt'", out, out, out);
+    run(cmd);
+    for (int i = 0; i < 4; i++) {
+        snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
+        extract(path, out, i == 0 ? "Senha123" : "", 0, 0, code, err);
+        snprintf(cmd, sizeof(cmd), "grep -q mine '%s/text.txt' && test \"$(ls -A '%s' | wc -l)\" = 2 && test -z \"$(ls -A '%s/sub')\"", out, out, out);
+        snprintf(what, sizeof(what), "%s over existing files is refused: %s (%s)", files[i], code, err);
+        check(!strcmp(code, "exists") && run(cmd), what);
+    }
+}
+
+static void test_extract_delete_after_only_when_complete(const char *dir, const char *tmp)
+{
+    /* arrange */
+    char cmd[2600], path[700], out[700], code[32], err[200];
+    snprintf(out, sizeof(out), "%s/out", tmp);
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir '%s' && cp '%s'/r5-vol.part*.rar '%s'/bad-t.tar.gz '%s'", out, out, dir, dir, out);
+    run(cmd);
+    /* act + assert: all parts go when it worked */
+    snprintf(path, sizeof(path), "%s/r5-vol.part01.rar", out);
+    extract(path, out, "", 1, 1, code, err);
+    snprintf(cmd, sizeof(cmd), "test -z \"$(find '%s' -name '*.rar')\" && diff -rq '%s/plain' '%s/r5-vol' > /dev/null", out, dir, out);
+    check(!strcmp(code, "ok") && run(cmd), "the parts are deleted after a complete extraction");
+    /* a damaged one stays */
+    snprintf(path, sizeof(path), "%s/bad-t.tar.gz", out);
+    extract(path, out, "", 1, 1, code, err);
+    check(!strcmp(code, "damaged") && access(path, F_OK) == 0, "a damaged archive is not deleted");
+}
+
+static void test_extract_cancel_leaves_nothing(const char *dir, const char *tmp)
+{
+    /* arrange */
+    char cmd[2600], path[700], out[700], err[200] = "", state[16] = "";
+    static const char *const files[] = { "r5.rar", "t.tar.xz" };
+    snprintf(out, sizeof(out), "%s/out", tmp);
+    for (int i = 0; i < 2; i++) {
+        snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir '%s'", out, out);
+        run(cmd);
+        snprintf(path, sizeof(path), "%s/%s", dir, files[i]);
+        /* act */
+        check(extract_start(path, out, "", 1, 1, err, sizeof(err)), "extraction to cancel starts");
+        fs_job_cancel();
+        for (int k = 0; k < 1000; k++) {
+            jb_t b;
+            jb_init(&b);
+            jb_printf(&b, "{");
+            fs_job_json(&b);
+            jb_printf(&b, "}");
+            json_str(json_get(b.buf, "job"), "state", state, sizeof(state));
+            jb_free(&b);
+            if (strcmp(state, "running")) break;
+            sleep_ms(10);
+        }
+        /* assert */
+        snprintf(cmd, sizeof(cmd), "test -z \"$(ls -A '%s')\"", out);
+        check(!strcmp(state, "cancelled") && run(cmd) && access(path, F_OK) == 0, "a cancelled extraction leaves nothing and keeps the archive");
+    }
+}
+
 int main(int argc, char **argv)
 {
     char tmp[] = "/tmp/ps5dm_ex_XXXXXX", dir[600];
@@ -96,6 +173,9 @@ int main(int argc, char **argv)
     const char *roots[] = { dir, tmp };
     fs_set_roots(roots, 2);
     test_extract_list_each_archive_gives_expected(dir, tmp);
+    test_extract_without_subfolder_fills_the_folder(dir, tmp);
+    test_extract_delete_after_only_when_complete(dir, tmp);
+    test_extract_cancel_leaves_nothing(dir, tmp);
     fs_stop();
     printf("test_extract: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures != 0;

@@ -232,10 +232,11 @@ const I18N = {
     history: "Download history", no_history: "Finished and cancelled downloads show up here.",
     h_done: "on the PS5", h_missing: "not found", h_deleted: "deleted", h_cancelled: "cancelled",
     move: "Move", delete_file: "Delete file", forget: "Remove from history",
-    extract: "Extract", extract_t: "Extract \"{name}\"", extract_to: "It opens into a new folder inside the folder chosen below.",
+    extract: "Extract", extract_t: "Extract \"{name}\"", extract_to: "Choose the folder to extract into.",
+    subfolder: "Put everything in a new subfolder: {name}", exists: "\"{name}\" already exists in this folder. Nothing was extracted. Choose another folder or use a new subfolder.",
     delete_after: "Delete the archive when everything was extracted and checked", password_t: "Password of \"{name}\"",
     password_hint: "It is only used for this extraction. It is not saved.", wrong_password: "Wrong password. Try again.",
-    not_archive: "Select one zip, rar or 7z file.", job_extract: "Extracting", added_n: "{n} downloads added.", bad_link: "Link {n}: {error}",
+    not_archive: "Select one zip, rar, 7z or tar file.", job_extract: "Extracting", added_n: "{n} downloads added.", bad_link: "Link {n}: {error}",
     page_error: "This link opens a web page, not the file, or it has expired. Open it in your browser, press that site's download button, copy the link of the download itself (in the browser's downloads list: copy download link) and paste it in \"New link\".",
     lang_name: "English",
   },
@@ -273,10 +274,11 @@ const I18N = {
     history: "Histórico de downloads", no_history: "Downloads concluídos e cancelados aparecem aqui.",
     h_done: "no PS5", h_missing: "não encontrado", h_deleted: "excluído", h_cancelled: "cancelado",
     move: "Mover", delete_file: "Excluir arquivo", forget: "Tirar do histórico",
-    extract: "Extrair", extract_t: "Extrair \"{name}\"", extract_to: "Abre numa pasta nova, dentro da pasta escolhida abaixo.",
+    extract: "Extrair", extract_t: "Extrair \"{name}\"", extract_to: "Escolha a pasta para onde extrair.",
+    subfolder: "Colocar tudo numa subpasta nova: {name}", exists: "\"{name}\" já existe nesta pasta. Nada foi extraído. Escolha outra pasta ou use uma subpasta nova.",
     delete_after: "Apagar o compactado quando tudo for extraído e conferido", password_t: "Senha de \"{name}\"",
     password_hint: "É usada só nesta extração. Não fica salva.", wrong_password: "Senha errada. Tente de novo.",
-    not_archive: "Selecione um arquivo zip, rar ou 7z.", job_extract: "Extraindo", added_n: "{n} downloads adicionados.", bad_link: "Link {n}: {error}",
+    not_archive: "Selecione um arquivo zip, rar, 7z ou tar.", job_extract: "Extraindo", added_n: "{n} downloads adicionados.", bad_link: "Link {n}: {error}",
     page_error: "Este link abre uma página, não o arquivo, ou já venceu. Abra ele no navegador, aperte o botão de baixar do site, copie o link do download em si (na lista de downloads do navegador: copiar link do download) e cole em \"Novo link\".",
     lang_name: "Português",
   },
@@ -688,20 +690,27 @@ function renderHistory() {
 }
 
 /* ---------- extraction ---------- */
-const ARCHIVE = /\.(zip|rar|7z|(zip|7z|rar)\.\d{3}|[rsz]\d\d)$/i;
+const ARCHIVE = /\.(zip|rar|7z|tar|tgz|txz|tar\.[gx]z|(zip|7z|rar|tar|tgz|txz|[gx]z)\.\d{3}|[rsz]\d\d)$/i;
 /* Only the first part offers the button in the history */
 function firstPart(name) { return ARCHIVE.test(name) && !/\.(part0*([2-9]|[1-9]\d+)\.rar|\w+\.0*([2-9]|[1-9]\d+)|[rsz]\d\d)$/i.test(name); }
 let extracting = null;
 async function extractFile(path) {
   const name = path.slice(path.lastIndexOf("/") + 1);
-  const del = el("label", "check"), box = el("input");
-  box.type = "checkbox"; del.appendChild(box); del.appendChild(el("span", "", t("delete_after")));
-  const to = await pickFolder(parentOf(path), { title: t("extract_t", { name: name }), text: t("extract_to"), extra: del, yes: t("extract") });
-  if (to) sendExtract({ path: path, to: to, delete: box.checked });
+  const extra = el("div");
+  const option = function (text, on) {
+    const row = el("label", "check"), box = el("input");
+    box.type = "checkbox"; box.checked = on;
+    row.appendChild(box); row.appendChild(el("span", "", text)); extra.appendChild(row);
+    return box;
+  };
+  const folder = name.replace(/(\.(zip|rar|7z|tar|tgz|txz|gz|xz|part\d+|[rsz]\d\d|\d{3}))+$/i, "") || name;
+  const sub = option(t("subfolder", { name: folder }), true), del = option(t("delete_after"), false);
+  const to = await pickFolder(parentOf(path), { title: t("extract_t", { name: name }), text: t("extract_to"), extra: extra, yes: t("extract") });
+  if (to) sendExtract({ path: path, to: to, subfolder: sub.checked, delete: del.checked });
 }
 async function sendExtract(req, password) {
   try {
-    await api("POST", "/api/fs/extract", { path: req.path, to: req.to, delete: req.delete, password: password || "" });
+    await api("POST", "/api/fs/extract", { path: req.path, to: req.to, subfolder: req.subfolder, delete: req.delete, password: password || "" });
     extracting = req; jobWatch = true; poll();
   } catch (e) { modal({ title: t("job_failed", { error: e.message }), no: null }); }
 }
@@ -763,7 +772,7 @@ function renderFs() {
     const cb = el("input"); cb.type = "checkbox"; cb.checked = !!selected[full];
     cb.onclick = function (ev) { ev.stopPropagation(); selected[full] = cb.checked; row.classList.toggle("sel", cb.checked); };
     row.appendChild(cb);
-    row.appendChild(el("span", "ic", e.dir ? "📁" : "📄"));
+    row.appendChild(el("span", "ic", e.dir ? "📁" : /\.f?pkg$/i.test(e.name) ? "💿" : ARCHIVE.test(e.name) ? "📦" : "📄"));
     row.appendChild(el("span", "nm", e.name));
     row.appendChild(el("span", "sz", e.dir ? "" : fmtBytes(e.size)));
     row.appendChild(el("span", "dt", fmtDate(e.mtime)));
@@ -846,7 +855,7 @@ function renderJob() {
   const pct = j.total > 0 ? Math.min(100, j.done * 100 / j.total) : 0;
   let text;
   if (j.state === "running") text = name + " " + (j.op === "delete" ? j.done + "/" + j.total : fmtBytes(j.done) + " / " + fmtBytes(j.total)) + (j.current ? " · " + j.current : "");
-  else text = j.state === "done" ? t("job_done") : j.state === "failed" ? t("job_failed", { error: j.error }) : t("job_cancelled");
+  else text = j.state === "done" ? t("job_done") : j.state === "failed" ? j.code === "exists" ? t("exists", { name: j.error }) : t("job_failed", { error: j.error }) : t("job_cancelled");
   $("job-text").textContent = text;
   $("job-cancel").hidden = j.state !== "running";
   $("job-bar").className = "bar " + (j.state === "running" ? "" : j.state === "done" ? "done" : "failed");

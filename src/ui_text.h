@@ -9,6 +9,8 @@ typedef enum {
     UI_DL_STARTED,   /* %s file name */
     UI_DL_DONE,      /* %s file name */
     UI_DL_FAILED,    /* %s file name */
+    UI_EXTRACT_DONE, /* %s file name */
+    UI_EXTRACT_FAILED,  /* %s file name */
     UI_STOPPED,
     UI_CRASH,        /* %d signal */
     UI_COUNT

@@ -40,7 +40,7 @@ struct arc {
     long long size;
     arc_cipher_t *ciphers;
     long long unpacked, largest;
-    int unknown;
+    int unknown, pack;
     uint8_t *tmp;
     arc_mac_t *mac;
     int nmac;
@@ -403,6 +403,11 @@ long long arc_largest(const arc_t *a)
     return a->largest;
 }
 
+int arc_pack(const arc_t *a)
+{
+    return a->pack;
+}
+
 const arc_mac_t *arc_mac(const arc_t *a, int index)
 {
     return index >= 0 && index < a->nmac && a->mac[index].kind ? &a->mac[index] : NULL;
@@ -437,10 +442,17 @@ void arc_close(arc_t *a)
     free(a);
 }
 
+/* A tar, packed or not: read as it is. Its sizes are only known while reading. */
+static int open_tar(arc_t *a, int pack)
+{
+    a->pack = pack;
+    return arc_put_raw(a, 0, a->raw_size) && arc_count(a, -1, NULL) ? ARC_OK : ARC_IO;
+}
+
 arc_t *arc_open(const char *path, const char *password, int *code, char *err, size_t errn)
 {
     arc_t *a = calloc(1, sizeof(*a));
-    uint8_t sig[8];
+    uint8_t sig[8], tar[8] = { 0 };
     err[0] = 0;
     *code = ARC_IO;
     if (!a) return NULL;
@@ -470,9 +482,13 @@ arc_t *arc_open(const char *path, const char *password, int *code, char *err, si
     else if (!memcmp(sig, "Rar!\x1a\x07\x00", 7)) *code = arc_rar4(a, password, err, errn);
     else if (!memcmp(sig, "7z\xbc\xaf\x27\x1c", 6)) *code = arc_7z(a, password, err, errn);
     else if (sig[0] == 'P' && sig[1] == 'K') *code = arc_zip(a, err, errn);
+    else if (sig[0] == 0x1f && sig[1] == 0x8b) *code = open_tar(a, ARC_TAR_GZ);
+    else if (!memcmp(sig, "\xfd""7zXZ", 6)) *code = open_tar(a, ARC_TAR_XZ);
+    else if ((arc_raw_read(a, tar, 5, 257) == 5 && !memcmp(tar, "ustar", 5)) || has_suffix(a->parts.path[0], ".tar"))
+        *code = open_tar(a, ARC_TAR);
     else {
         *code = ARC_BAD;
-        snprintf(err, errn, "this is not a zip, rar or 7z file");
+        snprintf(err, errn, "this is not a zip, rar, 7z or tar file");
     }
     if (*code == ARC_OK) return a;
 fail:

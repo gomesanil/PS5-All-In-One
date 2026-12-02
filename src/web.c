@@ -268,7 +268,7 @@ static void api_fs(int fd, const char *method, const char *rest, const char *que
         char pw[256] = "";
         json_str(body, "password", pw, sizeof(pw));
         int ok = json_str(body, "path", path, sizeof(path)) && json_str(body, "to", to, sizeof(to)) &&
-                 extract_start(path, to, pw, json_bool(body, "delete", 0), err, sizeof(err));
+                 extract_start(path, to, pw, json_bool(body, "subfolder", 1), json_bool(body, "delete", 0), err, sizeof(err));
         memset(pw, 0, sizeof(pw));
         respond_result(fd, ok, err[0] ? err : "path and to are required");
     } else if (!strcmp(rest, "job/cancel")) {
