@@ -48,10 +48,10 @@ static void write_all(int fd, const void *buf, size_t len)
 static void respond(int fd, int code, const char *type, const char *extra, const void *body, size_t len)
 {
     char hdr[512];
-    const char *text = code == 200 ? "OK" : code == 404 ? "Not Found" : code == 409 ? "Conflict" : "Bad Request";
+    const char *text = code == 200 ? "OK" : code == 403 ? "Forbidden" : code == 404 ? "Not Found" : code == 409 ? "Conflict" : "Bad Request";
     int n = snprintf(hdr, sizeof(hdr),
                      "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\n"
-                     "Access-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-Log-Offset\r\n%sConnection: close\r\n\r\n",
+                     "%sConnection: close\r\n\r\n",
                      code, text, type, len, extra ? extra : "");
     write_all(fd, hdr, (size_t)n);
     if (len) write_all(fd, body, len);
@@ -307,6 +307,22 @@ static size_t read_request(int fd, char *head, char **body)
     return head_len;
 }
 
+/* The API can delete files, so only our own page may call it. A request another site's page makes
+ * carries that site's Origin. The host must be an address or localhost, so that a name pointed at
+ * the console (DNS rebinding) is not taken for our page. */
+static int from_our_page(const char *head)
+{
+    char host[128], origin[160], ours[160];
+    size_t len = strlen(head);
+    if (!http_header(head, len, "Host", host, sizeof(host)) || !host[0]) return 0;
+    if (host[strspn(host, "0123456789.:")] != 0 && strcmp(host, "localhost") != 0 &&
+        strncmp(host, "localhost:", 10) != 0)
+        return 0;
+    if (!http_header(head, len, "Origin", origin, sizeof(origin))) return 1;
+    snprintf(ours, sizeof(ours), "http://%s", host);
+    return strcasecmp(origin, ours) == 0;
+}
+
 static void handle(int fd)
 {
     static char head[HEAD_MAX];
@@ -327,13 +343,13 @@ static void handle(int fd)
     else query = none;
     if (strcmp(method, "GET") != 0) log_line("web: %s %s", method, target);
 
-    if (!strcmp(method, "OPTIONS")) {
-        respond(fd, 200, "text/plain", "Access-Control-Allow-Methods: GET, POST, DELETE\r\nAccess-Control-Allow-Headers: Content-Type\r\n",
-                "", 0);
+    if (!strncmp(target, "/api/", 5) && !from_our_page(head)) {
+        log_line("web: %s %s refused: not from our page", method, target);
+        respond(fd, 403, "text/plain", NULL, "only the page itself may use the API", 36);
     } else if (!strcmp(target, "/") || !strcmp(target, "/index.html")) {
         respond(fd, 200, "text/html; charset=utf-8", NULL, HTML_INDEX, HTML_INDEX_LEN);
     } else if (!strcmp(target, "/ping")) {
-        respond(fd, 200, "text/plain", NULL, "ps5dm-ok", 8);
+        respond(fd, 200, "text/plain", "Access-Control-Allow-Origin: *\r\n", "ps5dm-ok", 8);
     } else if (!strcmp(target, "/api/state")) {
         send_state(fd);
     } else if (!strcmp(target, "/api/log")) {

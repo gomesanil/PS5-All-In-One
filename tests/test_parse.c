@@ -70,8 +70,8 @@ static void test_http_disposition_name_forms_return_name(void)
     /* arrange */
     char out[128];
     /* act + assert */
-    check(http_disposition_name("attachment; filename=\"PPSA99180.ffpkg\"", out, sizeof(out)) &&
-              !strcmp(out, "PPSA99180.ffpkg"), "quoted name");
+    check(http_disposition_name("attachment; filename=\"big-file.bin\"", out, sizeof(out)) &&
+              !strcmp(out, "big-file.bin"), "quoted name");
     check(http_disposition_name("attachment; filename=plain.bin; size=3", out, sizeof(out)) && !strcmp(out, "plain.bin"),
           "bare name");
     check(http_disposition_name("attachment; filename=\"a.bin\"; filename*=UTF-8''Jogo%20Novo.pkg", out, sizeof(out)) &&

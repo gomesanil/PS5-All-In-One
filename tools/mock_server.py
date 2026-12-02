@@ -22,14 +22,14 @@ TREE = {
     "/data": {"dir": True},
     "/data/ps5dm": {"dir": True},
     "/data/games": {"dir": True},
-    "/data/games/PPSA01234-app.pkg": {"dir": False, "size": 12 * GB},
+    "/data/games/backup-saves.zip": {"dir": False, "size": 12 * GB},
     "/data/homebrew": {"dir": True},
     "/data/readme.txt": {"dir": False, "size": 2048},
     "/mnt/usb0": {"dir": True},
     "/mnt/usb0/backup": {"dir": True},
 }
 DOWNLOADS = [
-    {"id": 1, "name": "PPSA99180.ffpkg", "host": "vik1ngf1le.online", "dir": "/data/games", "state": "running",
+    {"id": 1, "name": "my-homebrew.zip", "host": "files.example.org", "dir": "/data/games", "state": "running",
      "size": int(25.69 * GB), "done": int(3.1 * GB), "speed": 0, "avg": 0, "eta": -1, "conns": 8, "active": 4,
      "accepted": 4, "refused": 4, "ranges": True, "insecure": False, "cert_error": False, "error": ""},
     {"id": 2, "name": "OBS-Studio-30.2.3-Windows.zip", "host": "github.com", "dir": "/data", "state": "done",

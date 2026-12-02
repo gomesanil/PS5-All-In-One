@@ -89,7 +89,7 @@ What the step 0 spike found on the console (13.60, 1 Dec):
 
 ## Contracts
 
-HTTP on port 8130 (`web.c`). Bodies are JSON.
+HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itself: a request with another site's `Origin`, or with a `Host` that is not an IP address or `localhost`, gets `403`.
 
 | Route | Does |
 |---|---|
