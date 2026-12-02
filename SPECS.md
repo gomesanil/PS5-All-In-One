@@ -111,7 +111,9 @@ HTTP on port 8130 (`web.c`). Bodies are JSON.
 | `GET /api/log[?since=N]` | Up to 32 KB of the log. `X-Log-Offset` says where the next read starts. |
 | `POST /api/exit` | Stop the payload. Running downloads are saved and resume on the next start. |
 
-Notifications: started (with the address), download finished, download failed.
+Notifications: started (with the address), download started (also on resume), download finished, download failed.
+
+The page shows a QR code of `http://<PS5_IP>:8130` (`address` in `/api/state`) on screens wider than a phone, so the user can open it on the phone and paste links there. Every open page asks `/api/state` each second, visible or not, so the PS5 and the phone show the same progress.
 
 ## Tests
 

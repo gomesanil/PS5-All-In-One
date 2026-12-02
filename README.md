@@ -7,7 +7,7 @@ Status: in development. There is no release yet.
 ## How it will work
 
 1. Send `PS5-Download-Manager.elf` to the PS5 with your payload loader and start it.
-2. Open the page from the tile in the Media tab, or go to `http://<PS5_IP>:8130` on your phone or PC.
+2. Open the page from the tile in the Media tab, or go to `http://<PS5_IP>:8130` on your phone or PC. The page on the PS5 shows a QR code that opens it on your phone, where pasting a link is easier. Both screens show the progress.
 3. Paste a link, pick a folder, press Download.
 4. Use the file manager to move the file where it belongs.
 
