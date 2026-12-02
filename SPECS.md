@@ -22,7 +22,7 @@ Out of scope:
 Many servers limit the speed of each connection. A download manager opens several connections to the same file, and each asks for its own part with `Range: bytes=start-end`. The engine works like this:
 
 1. Probe: a `GET` with `Range: bytes=0-0`. A `206` with `Content-Range` gives the size and says ranges work. A `200` means no ranges, and the file comes over one connection.
-2. Split the file into N segments, one per connection (default 8, set per download, max 16).
+2. Split the file into N segments, one per connection (default 8, set per download, max 64).
 3. Each worker downloads its segment and writes it at its offset with `pwrite`.
 4. When a worker finishes, it takes the second half of the largest segment still running, if that half is above a minimum size (1 MiB). Fast connections end up doing more of the file, and the end of the download is not stuck on one slow connection.
 5. A failed connection retries its segment from where it stopped, with backoff. Too many failures in a row mark the download as failed.
@@ -144,7 +144,7 @@ Every test ELF costs the maintainer a trip to the console, so a build covers the
 1. First test build: the whole main path in one ELF.
    - Shell: start-up, single instance, log, start notification with the address, page on 8130, Media tab tile, `/api/log`, `/api/exit`.
    - HTTP client as "HTTP client" says: embedded roots, "skip verification" per download, 64 KB header limit, redirects followed and the final URL kept for the workers.
-   - Engine: probe, up to 16 connections (default 8), split rule, retries, connections the server refuses, resume from the state file, free space check, name from `Content-Disposition`. Pool usage and accepted connections in the log.
+   - Engine: probe, up to 64 connections (default 8), split rule, retries, connections the server refuses, resume from the state file, free space check, name from `Content-Disposition`. Pool usage and accepted connections in the log.
    - Queue: pause, resume, cancel (deletes the temporary files), retry, replace link.
    - Page: paste a link, pick a folder, choose connections; each download shows progress, current and average speed, time left, active connections and the error with its HTTP status. English and Portuguese, phone width, PS5 browser.
    - File manager: roots with free space, browse, new folder, rename, copy, cut, paste, delete with confirmation, jobs with progress and cancel.

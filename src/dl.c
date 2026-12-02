@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #define MAX_DL        64
-#define MAX_SEG       64
+#define MAX_SEG       256                   /* room to split with 64 connections */
 #define MIN_SPLIT     (1024LL * 1024)       /* a split leaves at least this much to each side */
 /* Bytes gathered before each write: writing every small read capped a PS5 downloader near 8 MB/s,
  * 1 MiB writes reached 137 MB/s (ps5-patchdl issue 17, PS5 13.60, Oct) */
@@ -493,6 +493,7 @@ static void *worker_main(void *arg)
     dl_t *d = w->d;
     log_thread_name(w->name);
     char *buf = malloc(BUF_SIZE);
+    if (!buf) log_line("dl %d: connection %d has no memory for its buffer", d->id, w->idx + 1);
     while (buf && !d->stop) {
         pthread_mutex_lock(&g_lock);
         int si = acquire_locked(d, w->idx);

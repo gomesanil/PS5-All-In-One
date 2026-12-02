@@ -265,7 +265,8 @@ int sceHttpsFreeCaList(int http_ctx, ca_list_t *list);
 #define HTTP_VER_1_1      2
 #define HEADER_OVERWRITE  0
 #define NET_POOL   (256 * 1024)
-#define SSL_POOL   (4 * 1024 * 1024)
+/* The SSL pool used about 75 KB per connection (16 connections: 1.2 MB, PS5, 1 Dec); 64 need about 5 MB */
+#define SSL_POOL   (16 * 1024 * 1024)
 #define HTTP_POOL  (8 * 1024 * 1024)
 
 struct http_conn {
@@ -451,6 +452,10 @@ int http_init(void)
         return 0;
     }
     g_ssl_ctx = sceSslInit(SSL_POOL);
+    if (g_ssl_ctx < 0) {
+        log_line("http: sceSslInit(%d MB) failed 0x%08x, trying 4 MB", SSL_POOL >> 20, (unsigned)g_ssl_ctx);
+        g_ssl_ctx = sceSslInit(4 * 1024 * 1024);
+    }
     if (g_ssl_ctx < 0) {
         log_line("http: sceSslInit failed 0x%08x", (unsigned)g_ssl_ctx);
         return 0;
