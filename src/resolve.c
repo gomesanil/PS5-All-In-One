@@ -178,11 +178,11 @@ int resolve_mediafire_page(const char *html, char *out, size_t n)
     return 0;
 }
 
-static int mediafire(const char *url, int insecure, char *out, size_t n)
+static int mediafire(const char *url, int insecure, const http_opts_t *opts, char *out, size_t n)
 {
     http_info_t info;
     char *html = malloc(PAGE_MAX_BYTES + 1);
-    http_conn_t *c = html ? http_get(url, -1, -1, insecure, &info, NULL, 0) : NULL;
+    http_conn_t *c = html ? http_get(url, -1, -1, insecure, opts, url, &info, NULL, 0) : NULL;
     size_t got = 0;
     int k, ok = 0;
     if (!c) {
@@ -198,7 +198,7 @@ static int mediafire(const char *url, int insecure, char *out, size_t n)
     return ok;
 }
 
-int resolve_link(const char *url, int insecure, char *out, size_t n)
+int resolve_link(const char *url, int insecure, const http_opts_t *opts, char *out, size_t n)
 {
     char host[128], to[128];
     const char *path, *rest;
@@ -206,7 +206,7 @@ int resolve_link(const char *url, int insecure, char *out, size_t n)
     if (!split(url, host, sizeof(host), &path)) return 0;
     if (!strcmp(host, "mediafire.com") && (!strncmp(path, "/file/", 6) || !strncmp(path, "/file_premium/", 14) ||
                                            !strncmp(path, "/download/", 10) || !strncmp(path, "/?", 2)))
-        ok = mediafire(url, insecure, out, n);
+        ok = mediafire(url, insecure, opts, out, n);
     else
         ok = resolve_rewrite(url, out, n);
     if (ok && split(out, to, sizeof(to), &rest)) log_line("resolve: a page of %s, the file is at %s", host, to);

@@ -7,6 +7,14 @@
 
 typedef struct http_conn http_conn_t;
 
+/* What the user's browser sends with a link, "" for none */
+typedef struct {
+    char cookie[4096];
+    char auth[2048];       /* the Authorization header's value */
+    char referer[1024];
+    char agent[256];
+} http_opts_t;
+
 /* What a GET answered */
 typedef struct {
     int status;              /* the final HTTP status, 0 when there was no answer */
@@ -29,10 +37,17 @@ int http_init(void);
 int http_roots_loaded(void);
 
 /* Sends a GET to url, following redirects; final_url gets where it ended. start < 0 sends no Range
- * header; end < 0 asks from start to the end. insecure accepts any certificate. Returns an open
+ * header; end < 0 asks from start to the end. insecure accepts any certificate. opts (NULL for none)
+ * belong to the link site: its cookie and auth are sent to that link's own host only. Returns an open
  * response when the status is 2xx, otherwise NULL with info->status and info->error set. */
-http_conn_t *http_get(const char *url, long long start, long long end, int insecure, http_info_t *info,
-                      char *final_url, size_t final_n);
+http_conn_t *http_get(const char *url, long long start, long long end, int insecure, const http_opts_t *opts,
+                      const char *site, http_info_t *info, char *final_url, size_t final_n);
+
+/* 1 when both links have the same host and port, and b is not plain HTTP for an HTTPS a. */
+int http_same_site(const char *a, const char *b);
+
+/* 1 when no field holds a control character, which could forge another header. */
+int http_opts_ok(const http_opts_t *opts);
 
 /* Reads body bytes. Returns how many, 0 at the end of the body, or -1 on an error. */
 int http_read(http_conn_t *c, void *buf, size_t n);

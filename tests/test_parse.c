@@ -55,6 +55,18 @@ static void test_http_url_resolve_forms_build_expected_urls(void)
           "relative location");
 }
 
+static void test_http_same_site_only_same_host_and_not_weaker(void)
+{
+    /* act + assert */
+    check(http_same_site("https://a.example/x?y", "https://A.EXAMPLE/z"), "same host");
+    check(http_same_site("http://a.example/", "https://a.example/z"), "HTTP to HTTPS");
+    check(!http_same_site("https://a.example/", "http://a.example/"), "HTTPS to HTTP refused");
+    check(!http_same_site("https://a.example/", "https://a.example:8443/"), "another port refused");
+    check(!http_same_site("https://a.example/", "https://b.a.example/"), "a subdomain refused");
+    check(!http_same_site("https://a.example/", "https://a.example.evil/"), "a lookalike refused");
+    check(!http_same_site("https://a.example/", "https://a.example@evil/"), "a user name refused");
+}
+
 static void test_http_url_for_log_with_query_cuts_it(void)
 {
     /* arrange */
@@ -130,6 +142,7 @@ int main(void)
     test_http_header_mixed_case_returns_trimmed_value();
     test_http_content_range_forms_parse();
     test_http_url_resolve_forms_build_expected_urls();
+    test_http_same_site_only_same_host_and_not_weaker();
     test_http_url_for_log_with_query_cuts_it();
     test_http_disposition_name_forms_return_name();
     test_http_url_name_encoded_path_decodes();

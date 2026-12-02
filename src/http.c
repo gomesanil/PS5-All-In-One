@@ -186,6 +186,51 @@ static void url_host(const char *url, char *out, size_t n)
     snprintf(out, n, "%.*s", (int)strcspn(s, "/?#"), s);
 }
 
+int http_same_site(const char *a, const char *b)
+{
+    size_t la = origin_len(a), lb = origin_len(b);
+    const char *ha = strstr(a, "://"), *hb = strstr(b, "://");
+    if (!la || !lb) return 0;
+    if (!strncasecmp(a, "https:", 6) && strncasecmp(b, "https:", 6)) return 0;
+    la -= (size_t)(ha + 3 - a);
+    lb -= (size_t)(hb + 3 - b);
+    return la > 0 && la == lb && !strncasecmp(ha + 3, hb + 3, la);
+}
+
+static int plain_text(const char *s)
+{
+    for (; *s; s++)
+        if ((unsigned char)*s < ' ' || *s == 127) return 0;
+    return 1;
+}
+
+int http_opts_ok(const http_opts_t *o)
+{
+    return plain_text(o->cookie) && plain_text(o->auth) && plain_text(o->referer) && plain_text(o->agent);
+}
+
+/* The headers of one request */
+typedef struct {
+    const char *agent, *cookie, *auth;   /* the last two NULL when not sent */
+    char referer[1024];                  /* "" when not sent */
+} sent_t;
+
+/* What of opts goes to url: a redirect to another host gets no cookie and no login, and only the
+ * site of the referring page, as in a browser */
+static void pick_headers(const http_opts_t *opts, const char *site, const char *url, sent_t *h)
+{
+    memset(h, 0, sizeof(*h));
+    h->agent = USER_AGENT;
+    if (!opts) return;
+    int own = site && http_same_site(site, url);
+    if (opts->agent[0]) h->agent = opts->agent;
+    if (own && opts->cookie[0]) h->cookie = opts->cookie;
+    if (own && opts->auth[0]) h->auth = opts->auth;
+    if (!opts->referer[0]) return;
+    if (own) snprintf(h->referer, sizeof(h->referer), "%s", opts->referer);
+    else if (origin_len(opts->referer)) snprintf(h->referer, sizeof(h->referer), "%.*s/", (int)origin_len(opts->referer), opts->referer);
+}
+
 int http_looks_like_page(const char *body, size_t len)
 {
     size_t i = len >= 3 && !memcmp(body, "\xef\xbb\xbf", 3) ? 3 : 0;
@@ -245,6 +290,7 @@ int sceHttpCreateConnectionWithURL(int tmpl, const char *url, int keepalive);
 int sceHttpDeleteConnection(int conn);
 int sceHttpCreateRequestWithURL2(int conn, const char *method, const char *url, uint64_t content_length);
 int sceHttpDeleteRequest(int req);
+int sceHttpSetCookieEnabled(int id, int enable);
 int sceHttpAbortRequest(int req);
 int sceHttpAddRequestHeader(int id, const char *name, const char *value, uint32_t mode);
 int sceHttpSendRequest(int req, const void *data, size_t size);
@@ -525,7 +571,7 @@ static void conn_free(http_conn_t *c)
 }
 
 /* One request, no redirects. NULL when there was no answer (info->error says why). */
-static http_conn_t *open_once(const char *url, const char *range, int insecure, http_info_t *info)
+static http_conn_t *open_once(const char *url, const char *range, int insecure, const sent_t *h, http_info_t *info)
 {
     http_conn_t *c = calloc(1, sizeof(*c));
     char host[256];
@@ -536,7 +582,7 @@ static http_conn_t *open_once(const char *url, const char *range, int insecure, 
     }
     url_host(url, host, sizeof(host));
     c->conn = c->req = -1;
-    c->tmpl = sceHttpCreateTemplate(g_http_ctx, USER_AGENT, HTTP_VER_1_1, 0);
+    c->tmpl = sceHttpCreateTemplate(g_http_ctx, h->agent, HTTP_VER_1_1, 0);
     if (c->tmpl < 0) {
         snprintf(info->error, sizeof(info->error), "the HTTP library refused a new request (0x%08x)", (unsigned)c->tmpl);
         free(c);
@@ -549,6 +595,7 @@ static http_conn_t *open_once(const char *url, const char *range, int insecure, 
     sceHttpSetAutoRedirect(c->tmpl, 0);
     /* GitHub's answers were "header too large" (0x80431073) with the default (PS5, spike, 1 Dec) */
     sceHttpSetResponseHeaderMaxSize(c->tmpl, HDR_MAX);
+    if (h->cookie) sceHttpSetCookieEnabled(c->tmpl, 0);  /* the given cookie, not the library's own */
     if (insecure) sceHttpsSetSslCallback(c->tmpl, accept_any, NULL);
     c->conn = sceHttpCreateConnectionWithURL(c->tmpl, url, 1);
     if (c->conn < 0) {
@@ -563,6 +610,9 @@ static http_conn_t *open_once(const char *url, const char *range, int insecure, 
         return NULL;
     }
     if (range) sceHttpAddRequestHeader(c->req, "Range", range, HEADER_OVERWRITE);
+    if (h->cookie) sceHttpAddRequestHeader(c->req, "Cookie", h->cookie, HEADER_OVERWRITE);
+    if (h->auth) sceHttpAddRequestHeader(c->req, "Authorization", h->auth, HEADER_OVERWRITE);
+    if (h->referer[0]) sceHttpAddRequestHeader(c->req, "Referer", h->referer, HEADER_OVERWRITE);
     r = sceHttpSendRequest(c->req, NULL, 0);
     if (r < 0) {
         int ssl_err = 0;
@@ -585,11 +635,11 @@ static http_conn_t *open_once(const char *url, const char *range, int insecure, 
         conn_free(c);
         return NULL;
     }
-    char *h = NULL;
-    size_t hl = 0;
-    if (sceHttpGetAllResponseHeaders(c->req, &h, &hl) == 0 && h) {
-        c->hdrs = h;
-        c->hdr_len = hl;
+    char *got = NULL;
+    size_t got_len = 0;
+    if (sceHttpGetAllResponseHeaders(c->req, &got, &got_len) == 0 && got) {
+        c->hdrs = got;
+        c->hdr_len = got_len;
     } else {
         c->hdrs = "";
         c->hdr_len = 0;
@@ -667,9 +717,11 @@ static void conn_free(http_conn_t *c)
     free(c);
 }
 
-static http_conn_t *open_once(const char *url, const char *range, int insecure, http_info_t *info)
+#define REQ_MAX  (HTTP_URL_MAX + sizeof(http_opts_t) + 512)
+
+static http_conn_t *open_once(const char *url, const char *range, int insecure, const sent_t *sent, http_info_t *info)
 {
-    char host[256], port[8] = "80", req[HTTP_URL_MAX + 512];
+    char host[256], port[8] = "80";
     (void)insecure;
     if (strncmp(url, "http://", 7) != 0) {
         snprintf(info->error, sizeof(info->error), "the PC build speaks plain HTTP only");
@@ -702,10 +754,15 @@ static http_conn_t *open_once(const char *url, const char *range, int insecure, 
         return NULL;
     }
     freeaddrinfo(ai);
-    int n = snprintf(req, sizeof(req), "GET %s%s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: %s\r\n%s%s%sConnection: close\r\n\r\n",
-                     *path == '/' ? "" : "/", path, (int)hl, h, USER_AGENT, range ? "Range: " : "", range ? range : "",
-                     range ? "\r\n" : "");
-    if (send(fd, req, (size_t)n, 0) != n) {
+    char *req = malloc(REQ_MAX);
+    int n = !req ? -1 : snprintf(req, REQ_MAX, "GET %s%s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: %s\r\n%s%s%s%s%s%s%s%s%s%s%s%sConnection: close\r\n\r\n",
+                     *path == '/' ? "" : "/", path, (int)hl, h, sent->agent, range ? "Range: " : "", range ? range : "",
+                     range ? "\r\n" : "", sent->cookie ? "Cookie: " : "", sent->cookie ? sent->cookie : "", sent->cookie ? "\r\n" : "",
+                     sent->auth ? "Authorization: " : "", sent->auth ? sent->auth : "", sent->auth ? "\r\n" : "",
+                     sent->referer[0] ? "Referer: " : "", sent->referer, sent->referer[0] ? "\r\n" : "");
+    int went = n > 0 && send(fd, req, (size_t)n, 0) == n;
+    free(req);
+    if (!went) {
         snprintf(info->error, sizeof(info->error), "%s: send failed", host);
         close(fd);
         return NULL;
@@ -781,10 +838,11 @@ static int retry_with_der(void)
 
 /* ---------------------------------------------------------------- redirects (both builds) */
 
-http_conn_t *http_get(const char *url, long long start, long long end, int insecure, http_info_t *info,
-                      char *final_url, size_t final_n)
+http_conn_t *http_get(const char *url, long long start, long long end, int insecure, const http_opts_t *opts,
+                      const char *site, http_info_t *info, char *final_url, size_t final_n)
 {
     char range[64], where[256];
+    sent_t sent;
     char *cur = malloc(3 * HTTP_URL_MAX), *next = cur + HTTP_URL_MAX, *loc = next + HTTP_URL_MAX;
     http_conn_t *c = NULL;
     memset(info, 0, sizeof(*info));
@@ -804,7 +862,8 @@ http_conn_t *http_get(const char *url, long long start, long long end, int insec
             snprintf(info->error, sizeof(info->error), "more than %d redirects", MAX_HOPS);
             break;
         }
-        c = open_once(cur, start >= 0 ? range : NULL, insecure, info);
+        pick_headers(opts, site, cur, &sent);
+        c = open_once(cur, start >= 0 ? range : NULL, insecure, &sent, info);
         if (!c) {
             if (info->cert_error && !insecure && !retried && retry_with_der()) {
                 retried = 1;

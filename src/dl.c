@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +28,7 @@
 #define SPACE_MARGIN  (16LL * 1024 * 1024)
 #define PAGE_MSG      "the link opens a web page, not a file"
 #define DEFAULT_CONNS 32
+#define OPTS_MSG      "the cookie and the other headers must be one line each"
 
 enum { ST_QUEUED, ST_RUNNING, ST_PAUSED, ST_DONE, ST_FAILED };
 static const char *const k_state[] = { "queued", "running", "paused", "done", "failed" };
@@ -56,6 +58,7 @@ struct dl {
     char final_url[HTTP_URL_MAX];
     char dir[FS_PATH_MAX];
     char name[256];
+    http_opts_t opts;           /* never logged nor shown; forgotten when the file is complete */
     int conns, insecure;
     int state;
     char error[192];
@@ -167,6 +170,18 @@ static void record(const dl_t *d, int done)
 
 /* ---------------------------------------------------------------- saved state */
 
+static const struct { const char *key; size_t at, size; } k_opt[] = {
+    { "cookie", offsetof(http_opts_t, cookie), sizeof(((http_opts_t *)0)->cookie) },
+    { "auth", offsetof(http_opts_t, auth), sizeof(((http_opts_t *)0)->auth) },
+    { "referer", offsetof(http_opts_t, referer), sizeof(((http_opts_t *)0)->referer) },
+    { "agent", offsetof(http_opts_t, agent), sizeof(((http_opts_t *)0)->agent) },
+};
+
+static char *opt_of(dl_t *d, int k)
+{
+    return (char *)&d->opts + k_opt[k].at;
+}
+
 /* queue.json: the list. Called with g_lock held. */
 static void save_queue_locked(void)
 {
@@ -188,6 +203,11 @@ static void save_queue_locked(void)
         jb_printf(&b, ",\"conns\":%d,\"insecure\":%d,\"state\":\"%s\",\"size\":%lld,\"done\":%lld,\"error\":", d->conns,
                   d->insecure, k_state[st], d->size, d->done);
         jb_str(&b, d->error);
+        for (int k = 0; k < 4; k++) {
+            if (!opt_of(d, k)[0]) continue;
+            jb_printf(&b, ",\"%s\":", k_opt[k].key);
+            jb_str(&b, opt_of(d, k));
+        }
         jb_printf(&b, ",\"cert_error\":%d,\"page_error\":%d}", d->cert_error, d->page_error);
         first = 0;
     }
@@ -281,6 +301,7 @@ static void load_queue(void)
         json_str(item, "error", d->error, sizeof(d->error));
         d->cert_error = json_bool(item, "cert_error", 0);
         d->page_error = json_bool(item, "page_error", 0);
+        for (int k = 0; k < 4; k++) json_str(item, k_opt[k].key, opt_of(d, k), k_opt[k].size);
         json_str(item, "state", st, sizeof(st));
         d->state = ST_QUEUED;
         for (int k = 0; k < 5; k++)
@@ -387,7 +408,7 @@ static int work_segment(worker_t *w, int si, char *buf)
         http_info_t info;
         int ignored_range = 0;
         const char *url = use_original ? d->link : d->final_url;
-        http_conn_t *c = http_get(url, d->ranges ? pos : -1, d->ranges ? end : -1, d->insecure, &info, NULL, 0);
+        http_conn_t *c = http_get(url, d->ranges ? pos : -1, d->ranges ? end : -1, d->insecure, &d->opts, d->url, &info, NULL, 0);
         if (c && info.page) {
             /* It was a file when the download started: a link that works once, or has expired */
             http_close(c);
@@ -623,10 +644,10 @@ static void run(dl_t *d)
     log_line("dl %d: starting %s, %d connection(s)%s", d->id, where, d->conns, d->insecure ? ", certificate not checked" : "");
 
     /* A site's page link may lead to another place each time: it is looked up at every start */
-    if (!resolve_link(d->url, d->insecure, d->link, sizeof(d->link))) snprintf(d->link, sizeof(d->link), "%s", d->url);
+    if (!resolve_link(d->url, d->insecure, &d->opts, d->link, sizeof(d->link))) snprintf(d->link, sizeof(d->link), "%s", d->url);
 
     /* 1. Probe: one byte, to learn the size, whether ranges work, and where redirects end */
-    http_conn_t *c = http_get(d->link, 0, 0, d->insecure, &info, d->final_url, sizeof(d->final_url));
+    http_conn_t *c = http_get(d->link, 0, 0, d->insecure, &d->opts, d->url, &info, d->final_url, sizeof(d->final_url));
     if (!c) {
         d->page_error = info.page;
         if (d->stop) finish_stopped(d, d->stop);
@@ -825,6 +846,7 @@ static void run(dl_t *d)
         pthread_mutex_lock(&g_lock);
         d->state = ST_DONE;
         record(d, 1);
+        memset(&d->opts, 0, sizeof(d->opts));
         d->speed = 0;
         d->error[0] = 0;
         g_dirty = 1;
@@ -929,7 +951,8 @@ void dl_stop(void)
     pthread_mutex_unlock(&g_lock);
 }
 
-int dl_add(const char *url, const char *dir, const char *name, int conns, int insecure, char *err, size_t errn)
+int dl_add(const char *url, const char *dir, const char *name, int conns, int insecure, const http_opts_t *opts, char *err,
+           size_t errn)
 {
     char resolved[FS_PATH_MAX], where[300];
     struct stat st;
@@ -943,6 +966,10 @@ int dl_add(const char *url, const char *dir, const char *name, int conns, int in
     }
     if (name && name[0] && !fs_name_ok(name)) {
         snprintf(err, errn, "invalid file name");
+        return 0;
+    }
+    if (opts && !http_opts_ok(opts)) {
+        snprintf(err, errn, OPTS_MSG);
         return 0;
     }
     if (conns <= 0) conns = DEFAULT_CONNS;
@@ -965,6 +992,7 @@ int dl_add(const char *url, const char *dir, const char *name, int conns, int in
     snprintf(d->url, sizeof(d->url), "%s", url);
     snprintf(d->dir, sizeof(d->dir), "%s", resolved);
     if (name) snprintf(d->name, sizeof(d->name), "%s", name);
+    if (opts) d->opts = *opts;
     d->conns = conns;
     d->insecure = insecure;
     d->state = ST_QUEUED;
@@ -975,7 +1003,7 @@ int dl_add(const char *url, const char *dir, const char *name, int conns, int in
     pthread_mutex_unlock(&g_lock);
     if (name && name[0]) pick_name(d, name);
     http_url_for_log(url, where, sizeof(where));
-    log_line("dl %d: added %s to %s, %d connection(s)", id, where, resolved, conns);
+    log_line("dl %d: added %s to %s, %d connection(s)%s", id, where, resolved, conns, opts ? ", with headers" : "");
     return id;
 }
 
@@ -1025,17 +1053,23 @@ int dl_retry(int id, int insecure)
     return ok;
 }
 
-int dl_set_url(int id, const char *url, char *err, size_t errn)
+int dl_set_url(int id, const char *url, const http_opts_t *opts, char *err, size_t errn)
 {
     char where[300];
     if (!url || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8)) || strlen(url) >= HTTP_URL_MAX) {
         snprintf(err, errn, "the link must start with http:// or https://");
         return 0;
     }
+    if (opts && !http_opts_ok(opts)) {
+        snprintf(err, errn, OPTS_MSG);
+        return 0;
+    }
     pthread_mutex_lock(&g_lock);
     dl_t *d = find(id);
     int ok = d && (d->state == ST_FAILED || d->state == ST_PAUSED);
     if (ok) {
+        if (opts) d->opts = *opts;
+        else if (!http_same_site(d->url, url)) memset(&d->opts, 0, sizeof(d->opts));
         snprintf(d->url, sizeof(d->url), "%s", url);
         d->state = ST_QUEUED;
         d->error[0] = 0;

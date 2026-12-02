@@ -175,11 +175,35 @@ static void free_list(char **list, int n)
     free(list);
 }
 
+/* The headers given with a link. Returns 1 with *opts set (NULL when none was given), or 0 with err set. */
+static int read_opts(const char *body, const http_opts_t **opts, char *err, size_t errn)
+{
+    static http_opts_t o;
+    static char v[sizeof(o.cookie) + 1];
+    static const struct { const char *key; char *to; size_t size; } f[] = {
+        { "cookie", o.cookie, sizeof(o.cookie) }, { "auth", o.auth, sizeof(o.auth) },
+        { "referer", o.referer, sizeof(o.referer) }, { "agent", o.agent, sizeof(o.agent) },
+    };
+    memset(&o, 0, sizeof(o));
+    *opts = NULL;
+    for (int i = 0; i < 4; i++) {
+        json_str(body, f[i].key, v, sizeof(v));
+        if (strlen(v) >= f[i].size) {
+            snprintf(err, errn, "the %s is too long", f[i].key);
+            return 0;
+        }
+        snprintf(f[i].to, f[i].size, "%s", v);
+        if (v[0]) *opts = &o;
+    }
+    return 1;
+}
+
 static void api_downloads(int fd, const char *method, const char *rest, const char *body)
 {
     /* static: one request at a time, and a link can be long */
     static char url[HTTP_URL_MAX];
     char err[192] = "", dir[FS_PATH_MAX], name[256];
+    const http_opts_t *opts;
     if (!rest[0]) {
         if (strcmp(method, "POST") != 0) {
             respond(fd, 400, "text/plain", NULL, "use POST", 8);
@@ -190,8 +214,8 @@ static void api_downloads(int fd, const char *method, const char *rest, const ch
             return;
         }
         json_str(body, "name", name, sizeof(name));
-        int id = dl_add(url, dir, name, (int)json_num(body, "connections", 0), json_bool(body, "insecure", 1), err,
-                        sizeof(err));
+        int id = !read_opts(body, &opts, err, sizeof(err)) ? 0 :
+                 dl_add(url, dir, name, (int)json_num(body, "connections", 0), json_bool(body, "insecure", 1), opts, err, sizeof(err));
         if (!id) {
             jb_t b;
             jb_init(&b);
@@ -222,7 +246,8 @@ static void api_downloads(int fd, const char *method, const char *rest, const ch
     } else if (!strcmp(action, "/retry")) {
         respond_result(fd, dl_retry(id, json_get(body, "insecure") ? json_bool(body, "insecure", 0) : -1), NULL);
     } else if (!strcmp(action, "/url")) {
-        int ok = json_str(body, "url", url, sizeof(url)) && dl_set_url(id, url, err, sizeof(err));
+        int ok = json_str(body, "url", url, sizeof(url)) && read_opts(body, &opts, err, sizeof(err)) &&
+                 dl_set_url(id, url, opts, err, sizeof(err));
         respond_result(fd, ok, err[0] ? err : "url is required");
     } else {
         respond(fd, 404, "text/plain", NULL, "not found", 9);

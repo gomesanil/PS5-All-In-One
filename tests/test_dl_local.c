@@ -38,6 +38,7 @@ static struct {
     int seed;            /* the file's content and ETag */
     int open;            /* connections being answered */
     long long sent;      /* body bytes sent in total */
+    int leaked, right;   /* requests to the other host with the login, and as they should be */
 } S = { .lock = PTHREAD_MUTEX_INITIALIZER, .ranges = 1 };
 
 static void check(int ok, const char *what)
@@ -76,6 +77,26 @@ static void *serve_one(void *arg)
         req[got] = 0;
     }
     sscanf(req, "GET %511s", path);
+    /* /needs wants the login headers; /leak counts requests that carry them where they must not go */
+    int logged = strstr(req, "\r\nCookie: s=1; t=2\r\n") && strstr(req, "\r\nAuthorization: Bearer abc\r\n") &&
+                 strstr(req, "\r\nUser-Agent: Test/1\r\n") && strstr(req, "\r\nReferer: http://127.0.0.1/page?x=1\r\n");
+    int leaks = strstr(req, "Cookie:") || strstr(req, "Authorization:") || strstr(req, "page?x=1");
+    pthread_mutex_lock(&S.lock);
+    if (!strncmp(path, "/files/leak", 11) && leaks) S.leaked++;
+    if (!strncmp(path, "/files/leak", 11) && strstr(req, "\r\nReferer: http://127.0.0.1/\r\n") && strstr(req, "Test/1")) S.right++;
+    pthread_mutex_unlock(&S.lock);
+    if (!strncmp(path, "/needs", 6) && !logged) {
+        const char *m = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        send_all(fd, m, strlen(m));
+        close(fd);
+        return NULL;
+    }
+    if (!strncmp(path, "/away", 5)) {
+        int k = snprintf(hdr, sizeof(hdr), "HTTP/1.1 302 Found\r\nLocation: http://localhost:%d/files/leak.bin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", g_port);
+        send_all(fd, hdr, (size_t)k);
+        close(fd);
+        return NULL;
+    }
     pthread_mutex_lock(&S.lock);
     int seed = S.seed, ranges = S.ranges, slow = S.slow_us, full = S.max_conns && S.open >= S.max_conns;
     long long cut = -1;
@@ -274,7 +295,7 @@ static int add(const char *path, int conns)
 {
     char url[128], err[192];
     snprintf(url, sizeof(url), "http://127.0.0.1:%d%s", g_port, path);
-    int id = dl_add(url, g_dl_dir, "", conns, 0, err, sizeof(err));
+    int id = dl_add(url, g_dl_dir, "", conns, 0, NULL, err, sizeof(err));
     if (!id) printf("dl_add failed: %s\n", err);
     return id;
 }
@@ -495,16 +516,86 @@ static void test_dl_page_link_refused_keeps_part(void)
     wait_state(id, "paused");
     long long had = view(id).done;
     snprintf(url, sizeof(url), "http://127.0.0.1:%d/page", g_port);
-    dl_set_url(id, url, err, sizeof(err));
+    dl_set_url(id, url, NULL, err, sizeof(err));
     v = wait_for(id, 0);
     check(!strcmp(v.state, "failed") && v.page && v.done == had && exists_in_dl("game.bin.part"), "page: what was downloaded is kept");
     server(1, 0, 0, 0);
     snprintf(url, sizeof(url), "http://127.0.0.1:%d/files/game.bin", g_port);
-    dl_set_url(id, url, err, sizeof(err));
+    dl_set_url(id, url, NULL, err, sizeof(err));
     v = wait_for(id, 0);
     check(!strcmp(v.state, "done") && !v.page && file_matches("game.bin", 0) && S.sent < FILE_SIZE - had / 2, "page: the right link goes on from there");
     dl_remove(id);
     remove_file("game.bin");
+}
+
+static int queue_has(const char *text)
+{
+    char path[400], *buf = calloc(1, 200000);
+    snprintf(path, sizeof(path), "%s/queue.json", g_state);
+    FILE *f = fopen(path, "rb");
+    size_t n = f ? fread(buf, 1, 199999, f) : 0;
+    if (f) fclose(f);
+    int found = n > 0 && strstr(buf, text) != NULL;
+    free(buf);
+    return found;
+}
+
+static void test_dl_headers_go_to_own_host_only(void)
+{
+    /* arrange */
+    static http_opts_t o;
+    char url[128], err[192];
+    snprintf(o.cookie, sizeof(o.cookie), "s=1; t=2");
+    snprintf(o.auth, sizeof(o.auth), "Bearer abc");
+    snprintf(o.referer, sizeof(o.referer), "http://127.0.0.1/page?x=1");
+    snprintf(o.agent, sizeof(o.agent), "Test/1");
+    server(1, 0, 0, 4000);
+    /* act: a restart in the middle keeps them */
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/needs.bin", g_port);
+    int id = dl_add(url, g_dl_dir, "", 4, 0, &o, err, sizeof(err));
+    wait_for(id, FILE_SIZE / 3);
+    dl_pause(id);
+    wait_state(id, "paused");
+    dl_stop();
+    int saved = queue_has("s=1; t=2");
+    dl_init(g_state);
+    server(1, 0, 0, 0);
+    dl_resume(id);
+    view_t v = wait_for(id, 0);
+    /* assert */
+    check(saved && !strcmp(v.state, "done") && file_matches("game.bin", 0), "headers: sent, also after a restart");
+    jb_t b;
+    jb_init(&b);
+    dl_state_json(&b);
+    check(!strstr(b.buf, "Bearer") && !strstr(b.buf, "s=1"), "headers: not in the state");
+    jb_free(&b);
+    dl_stop();
+    check(!queue_has("Bearer") && !queue_has("s=1"), "headers: forgotten when the file is complete");
+    dl_init(g_state);
+    dl_remove(id);
+    remove_file("game.bin");
+    /* a redirect to another host */
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/away", g_port);
+    id = dl_add(url, g_dl_dir, "", 4, 0, &o, err, sizeof(err));
+    v = wait_for(id, 0);
+    check(!strcmp(v.state, "done") && S.leaked == 0 && S.right >= 5, "headers: another host gets no cookie, no login, only the referring site");
+    dl_remove(id);
+    remove_file("game.bin");
+    /* a new link on another host drops them */
+    server(1, 0, 0, 4000);
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/needs.bin", g_port);
+    id = dl_add(url, g_dl_dir, "", 4, 0, &o, err, sizeof(err));
+    wait_for(id, 1024 * 1024);
+    dl_pause(id);
+    wait_state(id, "paused");
+    server(1, 0, 0, 0);
+    snprintf(url, sizeof(url), "http://localhost:%d/needs.bin", g_port);
+    dl_set_url(id, url, NULL, err, sizeof(err));
+    v = wait_for(id, 0);
+    check(!strcmp(v.state, "failed"), "headers: a new link on another host does not get them");
+    dl_remove(id);
+    snprintf(o.cookie, sizeof(o.cookie), "a=1\r\nHost: evil");
+    check(!dl_add(url, g_dl_dir, "", 4, 0, &o, err, sizeof(err)), "headers: more than one line is refused");
 }
 
 static void test_dl_add_outside_roots_refused(void)
@@ -512,8 +603,8 @@ static void test_dl_add_outside_roots_refused(void)
     /* arrange */
     char err[192];
     /* act */
-    int id = dl_add("http://127.0.0.1/x", "/etc", "", 8, 0, err, sizeof(err));
-    int bad = dl_add("ftp://x/y", g_dl_dir, "", 8, 0, err, sizeof(err));
+    int id = dl_add("http://127.0.0.1/x", "/etc", "", 8, 0, NULL, err, sizeof(err));
+    int bad = dl_add("ftp://x/y", g_dl_dir, "", 8, 0, NULL, err, sizeof(err));
     /* assert */
     check(!id && !bad, "folder outside the roots and non-http links refused");
 }
@@ -549,6 +640,7 @@ int main(void)
     test_dl_cancel_deletes_temporary_files();
     test_history_move_delete_cancel_follow_the_file();
     test_dl_page_link_refused_keeps_part();
+    test_dl_headers_go_to_own_host_only();
     test_dl_add_outside_roots_refused();
     dl_stop();
 
