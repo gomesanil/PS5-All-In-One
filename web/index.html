@@ -236,6 +236,7 @@ const I18N = {
     delete_after: "Delete the archive when everything was extracted and checked", password_t: "Password of \"{name}\"",
     password_hint: "It is only used for this extraction. It is not saved.", wrong_password: "Wrong password. Try again.",
     not_archive: "Select one zip, rar or 7z file.", job_extract: "Extracting", added_n: "{n} downloads added.", bad_link: "Link {n}: {error}",
+    page_error: "This link opens a web page, not the file, or it has expired. Open it in your browser, press that site's download button, copy the link of the download itself (in the browser's downloads list: copy download link) and paste it in \"New link\".",
     lang_name: "English",
   },
   pt: {
@@ -276,6 +277,7 @@ const I18N = {
     delete_after: "Apagar o compactado quando tudo for extraído e conferido", password_t: "Senha de \"{name}\"",
     password_hint: "É usada só nesta extração. Não fica salva.", wrong_password: "Senha errada. Tente de novo.",
     not_archive: "Selecione um arquivo zip, rar ou 7z.", job_extract: "Extraindo", added_n: "{n} downloads adicionados.", bad_link: "Link {n}: {error}",
+    page_error: "Este link abre uma página, não o arquivo, ou já venceu. Abra ele no navegador, aperte o botão de baixar do site, copie o link do download em si (na lista de downloads do navegador: copiar link do download) e cole em \"Novo link\".",
     lang_name: "Português",
   },
 };
@@ -629,7 +631,7 @@ function renderDownloads() {
     if (d.state === "running" || d.accepted) stats.appendChild(stat(t("conns"), c));
     stats.appendChild(stat(t("saved_in"), d.dir));
     box.appendChild(stats);
-    if (d.state === "failed" && d.error) box.appendChild(el("p", "msg bad", d.error));
+    if (d.state === "failed" && d.error) box.appendChild(el("p", "msg bad", d.page_error ? t("page_error") : d.error));
     const a = el("div", "actions");
     const id = d.id;
     if (d.state === "running" || d.state === "queued") a.appendChild(actionBtn(t("pause"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/pause"); }); }));

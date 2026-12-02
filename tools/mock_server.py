@@ -37,7 +37,7 @@ DOWNLOADS = [
      "accepted": 8, "refused": 0, "ranges": True, "insecure": False, "cert_error": False, "error": ""},
     {"id": 3, "name": "", "host": "example.org", "dir": "/data", "state": "failed", "size": -1, "done": 0, "speed": 0,
      "avg": 0, "eta": -1, "conns": 8, "active": 0, "accepted": 0, "refused": 0, "ranges": False, "insecure": False,
-     "cert_error": True, "error": "example.org: certificate not trusted (ssl 0x8095f00a, detail 0x20)"},
+     "cert_error": False, "page_error": True, "error": "the link opens a web page, not a file"},
 ]
 JOB = None
 NEXT_ID = 4

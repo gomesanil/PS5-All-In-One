@@ -24,6 +24,7 @@
 #define MAX_TRIES     6                     /* failures in a row before a connection gives up */
 #define MAX_ROUNDS    2                     /* rounds of connections with no progress before failing */
 #define SPACE_MARGIN  (16LL * 1024 * 1024)
+#define PAGE_MSG      "the link opens a web page, not a file"
 #define DEFAULT_CONNS 32
 
 enum { ST_QUEUED, ST_RUNNING, ST_PAUSED, ST_DONE, ST_FAILED };
@@ -57,6 +58,7 @@ struct dl {
     int state;
     char error[192];
     int cert_error;
+    int page_error;             /* the link gave a web page, not a file */
     long long size;
     int ranges;
     char etag[128], lastmod[64];
@@ -184,7 +186,7 @@ static void save_queue_locked(void)
         jb_printf(&b, ",\"conns\":%d,\"insecure\":%d,\"state\":\"%s\",\"size\":%lld,\"done\":%lld,\"error\":", d->conns,
                   d->insecure, k_state[st], d->size, d->done);
         jb_str(&b, d->error);
-        jb_printf(&b, ",\"cert_error\":%d}", d->cert_error);
+        jb_printf(&b, ",\"cert_error\":%d,\"page_error\":%d}", d->cert_error, d->page_error);
         first = 0;
     }
     jb_printf(&b, "]}\n");
@@ -276,6 +278,7 @@ static void load_queue(void)
         d->done = json_num(item, "done", 0);
         json_str(item, "error", d->error, sizeof(d->error));
         d->cert_error = json_bool(item, "cert_error", 0);
+        d->page_error = json_bool(item, "page_error", 0);
         json_str(item, "state", st, sizeof(st));
         d->state = ST_QUEUED;
         for (int k = 0; k < 5; k++)
@@ -383,6 +386,14 @@ static int work_segment(worker_t *w, int si, char *buf)
         int ignored_range = 0;
         const char *url = use_original ? d->url : d->final_url;
         http_conn_t *c = http_get(url, d->ranges ? pos : -1, d->ranges ? end : -1, d->insecure, &info, NULL, 0);
+        if (c && info.page) {
+            /* It was a file when the download started: a link that works once, or has expired */
+            http_close(c);
+            c = NULL;
+            ignored_range = 1;
+            d->page_error = 1;
+            snprintf(info.error, sizeof(info.error), "%s", PAGE_MSG);
+        }
         if (c && d->ranges && (info.status != 206 || info.range_start != pos)) {
             http_close(c);
             c = NULL;
@@ -612,9 +623,15 @@ static void run(dl_t *d)
     /* 1. Probe: one byte, to learn the size, whether ranges work, and where redirects end */
     http_conn_t *c = http_get(d->url, 0, 0, d->insecure, &info, d->final_url, sizeof(d->final_url));
     if (!c) {
+        d->page_error = info.page;
         if (d->stop) finish_stopped(d, d->stop);
         else fail(d, info.error, info.cert_error);
         return;
+    }
+    if (!info.typed && info.status == 200) {
+        char head[256];
+        int n = http_read(c, head, sizeof(head));
+        info.page = n > 0 && http_looks_like_page(head, (size_t)n);
     }
     int ranges = info.status == 206 && info.range_total > 0;
     long long size = ranges ? info.range_total : info.status == 200 ? info.length : -1;
@@ -622,6 +639,14 @@ static void run(dl_t *d)
     http_url_for_log(d->final_url, where, sizeof(where));
     log_line("dl %d: %s answers HTTP %d, size %lld, ranges %s%s%s", d->id, where, info.status, size, ranges ? "yes" : "no",
              info.etag[0] ? ", ETag " : "", info.etag);
+
+    /* A page: refused before anything on disk is touched, so a resumed download keeps its part */
+    if (info.page) {
+        d->page_error = 1;
+        if (d->stop) finish_stopped(d, d->stop);
+        else fail(d, PAGE_MSG, 0);
+        return;
+    }
 
     /* 2. Name, and whether what is on disk can be kept */
     if (!d->name[0]) {
@@ -844,7 +869,7 @@ static void *sched_main(void *arg)
                 d->state = ST_RUNNING;
                 d->stop = STOP_NONE;
                 d->error[0] = 0;
-                d->cert_error = 0;
+                d->cert_error = d->page_error = 0;
                 d->speed = d->avg = 0;
                 d->active = 0;
                 g_runner_busy = 1;
@@ -1071,10 +1096,10 @@ void dl_state_json(jb_t *b)
         jb_str(b, d->dir);
         jb_printf(b,
                   ",\"state\":\"%s\",\"size\":%lld,\"done\":%lld,\"speed\":%.0f,\"avg\":%.0f,\"eta\":%lld,\"conns\":%d,"
-                  "\"active\":%d,\"accepted\":%d,\"refused\":%d,\"ranges\":%s,\"insecure\":%s,\"cert_error\":%s,\"error\":",
+                  "\"active\":%d,\"accepted\":%d,\"refused\":%d,\"ranges\":%s,\"insecure\":%s,\"cert_error\":%s,\"page_error\":%s,\"error\":",
                   k_state[d->state], d->size, d->done, d->state == ST_RUNNING ? d->speed : 0.0, d->avg, eta, d->conns,
                   d->state == ST_RUNNING ? d->active : 0, d->accepted, d->refused, d->ranges ? "true" : "false",
-                  d->insecure ? "true" : "false", d->cert_error ? "true" : "false");
+                  d->insecure ? "true" : "false", d->cert_error ? "true" : "false", d->state == ST_FAILED && d->page_error ? "true" : "false");
         jb_str(b, d->state == ST_FAILED ? d->error : "");
         jb_printf(b, "}");
         first = 0;

@@ -97,7 +97,14 @@ static void *serve_one(void *arg)
     if (!strncmp(path, "/redirect", 9)) {
         int n = snprintf(hdr, sizeof(hdr), "HTTP/1.1 302 Found\r\nLocation: /files/game.bin?sig=abc\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         send_all(fd, hdr, (size_t)n);
+    } else if (!strncmp(path, "/page", 5) || !strncmp(path, "/untyped", 8) || !strncmp(path, "/blocked", 8)) {
+        const char *body = "<!DOCTYPE html><html><body>press the button</body></html>";
+        int n = snprintf(hdr, sizeof(hdr), "HTTP/1.1 %s\r\n%sContent-Length: %zu\r\nConnection: close\r\n\r\n%s",
+                         path[1] == 'b' ? "403 Forbidden" : "200 OK", path[1] == 'u' ? "" : "Content-Type: text/html; charset=utf-8\r\n",
+                         strlen(body), body);
+        send_all(fd, hdr, (size_t)n);
     } else {
+        const char *type = !strncmp(path, "/script", 7) ? "Content-Type: text/html\r\n" : "";
         long long start = 0, end = FILE_SIZE - 1;
         int partial = 0;
         char *r = strcasestr(req, "\r\nRange: bytes=");
@@ -111,10 +118,10 @@ static void *serve_one(void *arg)
         if (partial)
             n = snprintf(hdr, sizeof(hdr), "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes %lld-%lld/%lld\r\n"
                          "Content-Length: %lld\r\nETag: \"v%d\"\r\nContent-Disposition: attachment; filename=\"game.bin\"\r\n"
-                         "Connection: close\r\n\r\n", start, end, FILE_SIZE, end - start + 1, seed);
+                         "%sConnection: close\r\n\r\n", start, end, FILE_SIZE, end - start + 1, seed, type);
         else
             n = snprintf(hdr, sizeof(hdr), "HTTP/1.1 200 OK\r\nContent-Length: %lld\r\nETag: \"v%d\"\r\n"
-                         "Content-Disposition: attachment; filename=\"game.bin\"\r\nConnection: close\r\n\r\n", FILE_SIZE, seed);
+                         "Content-Disposition: attachment; filename=\"game.bin\"\r\n%sConnection: close\r\n\r\n", FILE_SIZE, seed, type);
         send_all(fd, hdr, (size_t)n);
         char buf[4096];
         long long sent = 0;
@@ -171,7 +178,7 @@ static int start_server(void)
 typedef struct {
     char state[16], name[256], error[192];
     long long done, size;
-    int accepted, refused, found;
+    int accepted, refused, found, page;
 } view_t;
 
 static view_t view(int id)
@@ -192,6 +199,7 @@ static view_t view(int id)
         json_str(item, "error", v.error, sizeof(v.error));
         v.done = json_num(item, "done", 0);
         v.size = json_num(item, "size", 0);
+        v.page = json_bool(item, "page_error", 0);
         v.accepted = (int)json_num(item, "accepted", 0);
         v.refused = (int)json_num(item, "refused", 0);
     }
@@ -460,6 +468,45 @@ static void test_history_move_delete_cancel_follow_the_file(void)
     check(history_remove(id3) && !history_remove(id3), "history: a record is dropped once");
 }
 
+static void test_dl_page_link_refused_keeps_part(void)
+{
+    /* arrange */
+    const char *links[] = { "/page", "/untyped", "/blocked" };
+    /* act + assert */
+    server(1, 0, 0, 0);
+    for (int i = 0; i < 3; i++) {
+        int id = add(links[i], 8);
+        view_t v = wait_for(id, 0);
+        check(!strcmp(v.state, "failed") && v.page, links[i]);
+        check(!exists_in_dl("page") && !exists_in_dl("page.part") && !exists_in_dl("untyped.part"), "page: nothing on disk");
+        dl_remove(id);
+    }
+    int ok = add("/script", 4);
+    view_t v = wait_for(ok, 0);
+    check(!strcmp(v.state, "done") && file_matches("game.bin", 0), "page: a file sent as HTML by a script still downloads");
+    dl_remove(ok);
+    remove_file("game.bin");
+    /* a paused download given a page's link by mistake, then the right one */
+    char url[128], err[192];
+    server(1, 0, 0, 4000);
+    int id = add("/files/game.bin", 4);
+    wait_for(id, FILE_SIZE / 3);
+    dl_pause(id);
+    wait_state(id, "paused");
+    long long had = view(id).done;
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/page", g_port);
+    dl_set_url(id, url, err, sizeof(err));
+    v = wait_for(id, 0);
+    check(!strcmp(v.state, "failed") && v.page && v.done == had && exists_in_dl("game.bin.part"), "page: what was downloaded is kept");
+    server(1, 0, 0, 0);
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/files/game.bin", g_port);
+    dl_set_url(id, url, err, sizeof(err));
+    v = wait_for(id, 0);
+    check(!strcmp(v.state, "done") && !v.page && file_matches("game.bin", 0) && S.sent < FILE_SIZE - had / 2, "page: the right link goes on from there");
+    dl_remove(id);
+    remove_file("game.bin");
+}
+
 static void test_dl_add_outside_roots_refused(void)
 {
     /* arrange */
@@ -501,6 +548,7 @@ int main(void)
     test_dl_file_changed_on_server_starts_over();
     test_dl_cancel_deletes_temporary_files();
     test_history_move_delete_cancel_follow_the_file();
+    test_dl_page_link_refused_keeps_part();
     test_dl_add_outside_roots_refused();
     dl_stop();
 

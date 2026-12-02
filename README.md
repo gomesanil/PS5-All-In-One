@@ -23,6 +23,8 @@ Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/r
 - File manager on `/data`, USB drives (`/mnt/usb0` to `/mnt/usb7`) and `/mnt/ext0` and `/mnt/ext1`: browse, new folder, rename, copy, move, delete. Deleting always asks first, and the PS5 has no recycle bin.
 - English and Portuguese.
 
+Use the link of the file itself, not of the page it is on: a link that opens a page is refused with a message saying what to do.
+
 Direct HTTP and HTTPS links work, including file hosts whose download link you get in the browser (solve the captcha on your phone or PC, then paste the direct link). Torrents, Mega and links that need a login do not.
 
 ## Good to know

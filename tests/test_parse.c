@@ -88,6 +88,15 @@ static void test_http_url_name_encoded_path_decodes(void)
     check(!http_url_name("https://h/", out, sizeof(out)), "no name at a folder");
 }
 
+static void test_http_looks_like_page_html_only(void)
+{
+    /* arrange */
+    const char *a = "\xef\xbb\xbf\n <!DOCTYPE HTML><html>", *b = "<html lang=pt>", *c = "Rar!\x1a\x07", *d = "<?xml version";
+    /* act + assert */
+    check(http_looks_like_page(a, strlen(a)) && http_looks_like_page(b, strlen(b)), "pages recognised");
+    check(!http_looks_like_page(c, strlen(c)) && !http_looks_like_page(d, strlen(d)) && !http_looks_like_page("<", 1), "files are not pages");
+}
+
 static void test_json_reader_nested_object_reads_own_keys(void)
 {
     /* arrange */
@@ -124,6 +133,7 @@ int main(void)
     test_http_url_for_log_with_query_cuts_it();
     test_http_disposition_name_forms_return_name();
     test_http_url_name_encoded_path_decodes();
+    test_http_looks_like_page_html_only();
     test_json_reader_nested_object_reads_own_keys();
     test_jb_str_control_chars_escape();
     printf("test_parse: %d checks, %d failures\n", g_checks, g_failures);

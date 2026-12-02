@@ -186,6 +186,30 @@ static void url_host(const char *url, char *out, size_t n)
     snprintf(out, n, "%.*s", (int)strcspn(s, "/?#"), s);
 }
 
+int http_looks_like_page(const char *body, size_t len)
+{
+    size_t i = len >= 3 && !memcmp(body, "\xef\xbb\xbf", 3) ? 3 : 0;
+    while (i < len && isspace((unsigned char)body[i])) i++;
+    return (len - i >= 14 && !strncasecmp(body + i, "<!doctype html", 14)) || (len - i >= 5 && !strncasecmp(body + i, "<html", 5));
+}
+
+static int is_html_name(const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    return dot && (!strcasecmp(dot, ".html") || !strcasecmp(dot, ".htm"));
+}
+
+/* A web page: HTML, unless it is sent as a file with another kind of name (some download scripts
+ * forget to say the type and their server fills in HTML) */
+static void read_kind(const char *hdrs, size_t len, http_info_t *info)
+{
+    char type[128], v[512], name[256] = "";
+    info->typed = http_header(hdrs, len, "Content-Type", type, sizeof(type)) && type[0];
+    if (!info->typed || (strncasecmp(type, "text/html", 9) && strncasecmp(type, "application/xhtml", 17))) return;
+    if (http_header(hdrs, len, "Content-Disposition", v, sizeof(v))) http_disposition_name(v, name, sizeof(name));
+    info->page = !name[0] || is_html_name(name);
+}
+
 /* Fills info from a 2xx response's headers */
 static void read_info(const char *hdrs, size_t len, http_info_t *info)
 {
@@ -198,6 +222,7 @@ static void read_info(const char *hdrs, size_t len, http_info_t *info)
             info->range_total = t;
         }
     }
+    read_kind(hdrs, len, info);
     http_header(hdrs, len, "ETag", info->etag, sizeof(info->etag));
     http_header(hdrs, len, "Last-Modified", info->last_modified, sizeof(info->last_modified));
     if (http_header(hdrs, len, "Content-Disposition", v, sizeof(v)))
@@ -805,6 +830,8 @@ http_conn_t *http_get(const char *url, long long start, long long end, int insec
         }
         if (c->status < 200 || c->status >= 300) {
             url_host(cur, where, sizeof(where));
+            /* Sites that check for a browser answer a page's link with a page and one of these */
+            if (c->status == 401 || c->status == 403 || c->status == 503) read_kind(c->hdrs, c->hdr_len, info);
             snprintf(info->error, sizeof(info->error), "%s answered HTTP %d", where, c->status);
             http_close(c);
             c = NULL;

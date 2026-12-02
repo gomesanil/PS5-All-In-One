@@ -22,6 +22,7 @@ Out of scope:
 Many servers limit the speed of each connection. A download manager opens several connections to the same file, and each asks for its own part with `Range: bytes=start-end`. The engine works like this:
 
 1. Probe: a `GET` with `Range: bytes=0-0`. A `206` with `Content-Range` gives the size and says ranges work. A `200` means no ranges, and the file comes over one connection.
+   A web page (HTML, or a body that starts like one) is refused here, before anything on disk is touched: people paste the page's link instead of the file's. HTML sent as a file with another kind of name is taken.
 2. Split the file into N segments, one per connection (default 32, set per download, max 64).
 3. Each worker downloads its segment and writes it at its offset with `pwrite`.
 4. When a worker finishes, it takes the second half of the largest segment still running, if that half is above a minimum size (1 MiB). Fast connections end up doing more of the file, and the end of the download is not stuck on one slow connection.

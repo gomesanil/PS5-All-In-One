@@ -16,6 +16,8 @@ typedef struct {
     char etag[128];
     char last_modified[64];
     char filename[256];      /* from Content-Disposition, "" when not sent */
+    int page;                /* it is a web page, not a file */
+    int typed;               /* the server said what kind of content it is */
     int cert_error;          /* the server's certificate was not trusted */
     char error[192];         /* why it failed, without the URL */
 } http_info_t;
@@ -43,6 +45,9 @@ void http_close(http_conn_t *c);
 
 /* Logs how much of the library's memory pools has been used at most (PS5). */
 void http_log_pools(void);
+
+/* 1 when the first bytes of a body are those of a web page. */
+int http_looks_like_page(const char *body, size_t len);
 
 /* Copies header `name` (case-insensitive) from a raw header block. Returns 1 if found. */
 int http_header(const char *headers, size_t len, const char *name, char *out, size_t n);
