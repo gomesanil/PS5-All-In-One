@@ -126,6 +126,9 @@ Reference for speed on the PS5, measured from `/api/state` on the same file and 
 
 | File and host | Link | Connections | MB/s | Measured |
 |---|---|---|---|---|
+| PPSA99180.ffpkg, 25.7 GB, Vikingfile (OVH S3) | maintainer's, PS5 13.60 | 8 / 16 | 6.1 / 13.3 | b3, 64 KB receive buffer, 1 Dec |
+| same | same | 8 / 32 | 27.9 / 61.7 | b4, 512 KB receive buffer, 1 MiB writes, 1 Dec |
+| same, the PC's browser (Brave) | same | browser | about 33 | 1 Dec |
 
 Add a row for each measurement. Compare 1 connection against the default.
 
