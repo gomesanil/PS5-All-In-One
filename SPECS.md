@@ -47,7 +47,14 @@ Shared state goes through small mutex-guarded structs. No thread holds a lock wh
 
 `http.c` hides which library does the work behind a small interface: open a request with a URL and headers, read the status and headers, read the body, close. The PS5 build uses the system's `libSceHttp` with `libSceSsl` for HTTPS, so no TLS library is vendored. The host build uses plain sockets and only speaks HTTP, which is enough for tests against a local server.
 
-To confirm in step 0 of the build order: that `libSceHttp` sends a `Range` header and returns `206`, how many connections it holds at once and how big its memory pool must be, that redirects are followed, and that the firmware's certificate store accepts common hosts (GitHub, Cloudflare, Let's Encrypt sites). If the certificates fail on older firmware, the page gets a per-download option to skip verification, off by default.
+What the step 0 spike found on the console (13.60, 1 Dec):
+
+- The payload sees no CA store. `sceHttpsGetCaList` answers "not found", also after raising the process's rights and leaving its jail, and every HTTPS host fails as "unknown CA" (ssl error `0x8095f00a`, detail `0x20`).
+- So the payload carries its own roots: the Mozilla root CA bundle, embedded at build time and loaded with `sceHttpsLoadCert` at start. The log says how many roots were loaded.
+- If loading the roots fails, or a host still fails verification, the page offers a per-download option to skip verification, off by default. Skipping is an SSL callback (`sceHttpsSetSslCallback`) that returns 0: the spike saw it get past verification with github.com.
+- Never call `sceHttpsDisableOption`: on the console it never returns, with any flags, and takes the process with it.
+- GitHub's responses failed with `0x80431073`, most likely "response header too large". Raise the limit with `sceHttpSetResponseHeaderMaxSize` (64 KB) on every template.
+- Not measured, because the spike never got past the first URL: whether `Range` survives redirects, how many connections the library holds, the pool sizes, and the speed. Step 3 measures them with the real engine and logs pool usage; there is no second spike.
 
 ### Files on disk
 
@@ -125,7 +132,7 @@ GitHub releases on `jpemendonca/PS5-Download-Manager`. Asset: `PS5-Download-Mana
 
 Each step ends in a test ELF the maintainer runs on the PS5. Remove this section once step 5 is released.
 
-0. Spike. A throwaway ELF that, from a URL list in `/data/ps5dm/spike.txt`, tests `libSceHttp` on the console: HTTPS to GitHub, Cloudflare and a Let's Encrypt site, a `Range` request returning `206`, redirects, and the speed of 1, 4, 8 and 16 parallel connections to the same file, writing to `/data` and to a USB drive. Results go to the log. This settles the open points of "HTTP client" before the engine is written. It is not merged into `main`.
+0. Spike. A throwaway ELF that, from a URL list in `/data/ps5dm/spike.txt`, tests `libSceHttp` on the console: HTTPS to GitHub, Cloudflare and a Let's Encrypt site, a `Range` request returning `206`, redirects, and the speed of 1, 4, 8 and 16 parallel connections to the same file, writing to `/data` and to a USB drive. Results go to the log. This settles the open points of "HTTP client" before the engine is written. It is not merged into `main`. Done on 1 Dec, results in "HTTP client"; the code stays on the local `feat/spike` branch.
 1. Shell: start-up, single instance, log, start notification, page server with an empty page, Media tab tile, `/api/log`, `/api/exit`.
 2. Single-connection downloads: queue, folder picker on the page (roots and list only), progress, pause, cancel, finish notification.
 3. Multi-connection: probe, segments, split rule, retries, resume across restarts and rest mode, speed in the page.
@@ -136,6 +143,7 @@ Each step ends in a test ELF the maintainer runs on the PS5. Remove this section
 
 - **2026-12-01: reuse the OmniPad and BlueBird shell, licence GPL-3.0.** Log, notifications, page server, tile and build come from those projects, which are GPL-3.0, so this project is too.
 - **2026-12-01: ProsperoMgr is a reference only.** Its behaviour guides the file manager; none of its code is copied.
-- **2026-12-01: HTTPS through the system libraries.** The PS5 already ships `libSceHttp` and `libSceSsl`, and the payload SDK has a sample that uses them, so no TLS library is vendored. To be confirmed by the step 0 spike.
+- **2026-12-01: HTTPS through the system libraries.** The PS5 already ships `libSceHttp` and `libSceSsl`, and the payload SDK has a sample that uses them, so no TLS library is vendored. Confirmed for TLS itself by the step 0 spike; the certificates are not (next decision).
+- **2026-12-01: embed the Mozilla root CA bundle** (maintainer's choice over accepting any certificate). The payload sees no CA store, so it loads its own roots with `sceHttpsLoadCert`. The bundle is MPL-2.0 data, listed in `docs/THIRD_PARTY.md` when it lands, and refreshed with each release.
 - **2026-12-01: one HTTP/1.1 connection per worker,** never HTTP/2, so each segment gets its own TCP connection.
 - **2026-12-01: cancel always deletes the temporary files** (asked by the maintainer). A cancelled download leaves nothing behind; there is no "cancel but keep the part file" option.
