@@ -44,13 +44,9 @@ textarea { min-height: 70px; resize: vertical; word-break: break-all; }
 .btn.danger { color: var(--bad); }
 .btn.small { padding: 6px 10px; font-size: .88em; }
 .btn:focus, nav button:focus, input:focus, select:focus, textarea:focus { outline: 3px solid #ffc43d; outline-offset: 1px; }
-.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; margin-top: 12px; }
-.check input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
 .hint { color: var(--mute); font-size: .85em; margin: 4px 0 0; }
 .msg { margin: 10px 0 0; font-size: .9em; }
 .msg.bad, .err { color: var(--bad); } .msg.ok { color: var(--ok); }
-.banner { border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; background: var(--soft); border: 1px solid var(--line); font-size: .92em; }
-.banner.warn { border-color: var(--warn); }
 .folder { font-family: ui-monospace, Consolas, monospace; font-size: .9em; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line);
   border-radius: 10px; word-break: break-all; }
 .dl { border-top: 1px solid var(--line); padding: 14px 0; }
@@ -116,7 +112,6 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
 </nav>
 <main>
   <section id="page-dl">
-    <div class="banner warn" id="cert-banner" hidden data-t="certs_missing"></div>
     <div class="card phone" id="phone-card" hidden>
       <div class="qr" id="qr" aria-hidden="true"></div>
       <div>
@@ -137,8 +132,6 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
           <select id="conns"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option selected>32</option><option>64</option></select>
         </div>
       </div>
-      <label class="check"><input type="checkbox" id="insecure"><span data-t="insecure"></span></label>
-      <p class="hint" data-t="insecure_hint"></p>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="start" data-t="download"></button></div>
       <p class="msg" id="add-msg" hidden></p>
     </div>
@@ -201,17 +194,14 @@ const I18N = {
     tab_downloads: "Downloads", tab_files: "Files", tab_log: "Log",
     new_download: "New download", link: "Direct download link", link_hint: "Paste the link here (https://...)",
     folder: "Save to", choose: "Choose", connections: "Connections",
-    insecure: "Don't check the site's certificate",
-    insecure_hint: "The PS5 cannot check site certificates yet, so HTTPS links need this. Uncheck it only to test a check.",
     download: "Download", downloads: "Downloads", no_downloads: "No downloads yet. Paste a link above.",
-    certs_missing: "The security certificates did not load. HTTPS links need \"Don't check the site's certificate\".",
     need_url: "Paste a link first.", need_folder: "Choose a folder first.", added: "Added to the list.",
     st_queued: "queued", st_running: "downloading", st_paused: "paused", st_done: "done", st_failed: "failed",
     of: "{done} of {size}", unknown_size: "{done} (size unknown)",
     speed: "Speed", average: "Average", left: "Time left", conns: "Connections",
     conns_val: "{active} open of {asked}", conns_accepted: "server took {n}", conns_refused: "{n} refused", no_ranges: "1 (the server cannot split)",
     saved_in: "Folder",
-    pause: "Pause", resume: "Resume", cancel: "Cancel", retry: "Try again", retry_insecure: "Try without checking the certificate",
+    pause: "Pause", resume: "Resume", cancel: "Cancel", retry: "Try again",
     new_link: "New link", remove: "Remove from list", open_folder: "Open folder",
     confirm_cancel_t: "Cancel this download?", confirm_cancel: "\"{name}\" stops and the part already downloaded ({done}) is deleted. This cannot be undone.",
     yes_cancel: "Cancel and delete", keep: "Keep downloading", back: "Back",
@@ -237,17 +227,14 @@ const I18N = {
     tab_downloads: "Downloads", tab_files: "Arquivos", tab_log: "Log",
     new_download: "Novo download", link: "Link direto do download", link_hint: "Cole o link aqui (https://...)",
     folder: "Salvar em", choose: "Escolher", connections: "Conexões",
-    insecure: "Não verificar o certificado do site",
-    insecure_hint: "O PS5 ainda não consegue verificar certificados, então links HTTPS precisam disto. Desmarque só para testar a verificação.",
     download: "Baixar", downloads: "Downloads", no_downloads: "Nenhum download ainda. Cole um link acima.",
-    certs_missing: "Os certificados de segurança não carregaram. Links HTTPS precisam de \"Não verificar o certificado do site\".",
     need_url: "Cole um link primeiro.", need_folder: "Escolha uma pasta primeiro.", added: "Adicionado à lista.",
     st_queued: "na fila", st_running: "baixando", st_paused: "pausado", st_done: "concluído", st_failed: "falhou",
     of: "{done} de {size}", unknown_size: "{done} (tamanho desconhecido)",
     speed: "Velocidade", average: "Média", left: "Falta", conns: "Conexões",
     conns_val: "{active} abertas de {asked}", conns_accepted: "servidor aceitou {n}", conns_refused: "{n} recusadas", no_ranges: "1 (o servidor não divide)",
     saved_in: "Pasta",
-    pause: "Pausar", resume: "Continuar", cancel: "Cancelar", retry: "Tentar de novo", retry_insecure: "Tentar sem verificar o certificado",
+    pause: "Pausar", resume: "Continuar", cancel: "Cancelar", retry: "Tentar de novo",
     new_link: "Novo link", remove: "Tirar da lista", open_folder: "Abrir pasta",
     confirm_cancel_t: "Cancelar este download?", confirm_cancel: "\"{name}\" para e a parte já baixada ({done}) é apagada. Não dá para desfazer.",
     yes_cancel: "Cancelar e apagar", keep: "Continuar baixando", back: "Voltar",
@@ -545,7 +532,6 @@ async function poll() {
     online = true;
     if (!langFromUser && state.lang && state.lang !== lang) { lang = state.lang; applyLang(); }
     $("ver").textContent = "v" + state.version;
-    $("cert-banner").hidden = !(state.roots_loaded < 0);
     renderPhone();
     renderDownloads(); renderJob();
   } catch (e) {
@@ -560,9 +546,6 @@ function showFolder() { $("dl-folder").textContent = dlFolder; }
 const savedConns = store("ps5dm.conns");
 if (savedConns) $("conns").value = savedConns;
 $("conns").onchange = function () { store("ps5dm.conns", $("conns").value); };
-/* Checked unless the user unchecked it: the PS5 verifies no certificate yet (1 Dec) */
-$("insecure").checked = store("ps5dm.insecure") !== "0";
-$("insecure").onchange = function () { store("ps5dm.insecure", $("insecure").checked ? "1" : "0"); };
 
 function addMsg(text, bad) { const m = $("add-msg"); m.hidden = !text; m.textContent = text || ""; m.className = "msg " + (bad ? "bad" : "ok"); }
 $("start").onclick = async function () {
@@ -571,7 +554,7 @@ $("start").onclick = async function () {
   if (!dlFolder) { addMsg(t("need_folder"), true); return; }
   $("start").disabled = true;
   try {
-    await api("POST", "/api/downloads", { url: url, dir: dlFolder, connections: parseInt($("conns").value, 10), insecure: $("insecure").checked });
+    await api("POST", "/api/downloads", { url: url, dir: dlFolder, connections: parseInt($("conns").value, 10) });
     $("url").value = "";
     addMsg(t("added"), false);
     setTimeout(function () { addMsg(""); }, 3000);
@@ -623,7 +606,6 @@ function renderDownloads() {
     if (d.state === "running" || d.state === "queued") a.appendChild(actionBtn(t("pause"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/pause"); }); }));
     if (d.state === "paused") a.appendChild(actionBtn(t("resume"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/resume"); }); }, "primary"));
     if (d.state === "failed") a.appendChild(actionBtn(t("retry"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/retry", {}); }); }, "primary"));
-    if (d.state === "failed" && d.cert_error) a.appendChild(actionBtn(t("retry_insecure"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/retry", { insecure: true }); }); }));
     if (d.state === "paused" || d.state === "failed") a.appendChild(actionBtn(t("new_link"), async function () {
       const url = await modal({ title: t("new_link_t", { name: d.name || d.host }), input: "", multiline: true, hint: t("new_link_hint"), yes: t("save") });
       if (url && url.trim()) act(function () { return api("POST", "/api/downloads/" + id + "/url", { url: url.trim() }); });

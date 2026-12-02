@@ -188,7 +188,7 @@ static void api_downloads(int fd, const char *method, const char *rest, const ch
             return;
         }
         json_str(body, "name", name, sizeof(name));
-        int id = dl_add(url, dir, name, (int)json_num(body, "connections", 0), json_bool(body, "insecure", 0), err,
+        int id = dl_add(url, dir, name, (int)json_num(body, "connections", 0), json_bool(body, "insecure", 1), err,
                         sizeof(err));
         if (!id) {
             jb_t b;
