@@ -6,6 +6,7 @@ PS5 Download Manager runs as a payload on a jailbroken PS5. It downloads files f
 
 In scope:
 - Direct HTTP and HTTPS links, with several connections per file when the server allows it. This includes file hosts whose direct link is made in the browser and carries a token: the user solves the captcha on a PC or phone and pastes the direct link.
+- Page links of Pixeldrain, MediaFire, Google Drive, Dropbox and GitHub (blob pages). See "Page links".
 - A queue: pause, resume, cancel, retry, and replace the link of a paused or failed download (host tokens expire). Downloads survive a payload restart and rest mode.
 - A file manager inside the allowed roots: browse, new folder, rename, copy, move, paste, delete.
 - Extraction of zip, rar (4 and 5), 7z, tar, tar.gz and tar.xz archives, with a password and in parts. It is always started by the user, never on its own.
@@ -60,6 +61,20 @@ What the step 0 spike found on the console (13.60, 1 Dec):
 - First test build (13.60, 1 Dec): `sceHttpsLoadCert` takes the 121 PEM roots (returns 0) and refuses DER (`0x8095f005`), yet an OVH host whose chain ends at ISRG Root X1 still failed as "unknown CA". The loaded roots are not used for verification. The shadPS4 emulator's `sceHttpsLoadCert` does not use them either. Open: `sceSslLoadRootCACert` exists in libSceSsl, signature unknown. Until then HTTPS works with "skip verification", which the page remembers.
 - Same test, a file host (OVH, 25.7 GB): 8 connections 6.1 MB/s, 16 connections 13.3 MB/s, the PC's browser about 33 MB/s. Speed grew with the number of connections, so each one was held near 0.9 MB/s: the PS5's 64 KB receive buffer. The payload now raises the receive buffer of its connected sockets to 512 KB (the most the PS5 grants, per ps5-patchdl on 13.60) and writes to disk in 1 MiB blocks; up to 32 connections. HTTP pool used 150 KB and SSL pool 1.2 MB at 16 connections.
 - Not measured, because the spike never got past the first URL: whether `Range` survives redirects, how many connections the library holds, the pool sizes, and the speed. Step 3 measures them with the real engine and logs pool usage; there is no second spike.
+
+### Page links
+
+`resolve.c` turns a site's page link into its file's link, at every start of the download, as some expire:
+
+| Link | File |
+|---|---|
+| `pixeldrain.com/u/<id>` | `pixeldrain.com/api/file/<id>?download` |
+| `drive.google.com/file/d/<id>`, `open?id=`, `uc?id=` | `drive.usercontent.google.com/download?id=<id>&export=download&confirm=t` |
+| `dropbox.com/s/`, `/scl/`, `/sh/` | the same link with `dl=1` |
+| `github.com/<o>/<r>/blob/...` | the same link with `/raw/` |
+| `mediafire.com/file/...` | the link of the download button, read from the page; only a `*.mediafire.com` link is taken |
+
+Only the site the user pasted is asked. Google sends its files from another of its own hosts. When nothing is found, the download goes on with the pasted link, and the page check explains what is wrong. Buzzheavier is left out: it refuses the payload (2 Dec).
 
 ### Files on disk
 

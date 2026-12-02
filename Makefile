@@ -7,7 +7,7 @@ GEN := $(BUILD)/gen
 CC_HOST := clang
 HFLAGS := -std=c11 -Wall -Wextra -Werror -Wframe-larger-than=8192 -O1 -g -Isrc -I$(GEN) -D_DEFAULT_SOURCE
 
-CORE := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/history.c src/dl.c
+CORE := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/history.c src/resolve.c src/dl.c
 
 .PHONY: all ps5 test clean
 
@@ -30,6 +30,8 @@ test: $(DEPS_O)
 	python3 tools/embed_web.py web/index.html $(GEN)/web_index.h HTML_INDEX
 	$(CC_HOST) $(HFLAGS) src/json.c src/http.c src/log.c tests/test_parse.c -lpthread -o $(BUILD)/test_parse
 	./$(BUILD)/test_parse
+	$(CC_HOST) $(HFLAGS) src/http.c src/log.c src/resolve.c tests/test_resolve.c -lpthread -o $(BUILD)/test_resolve
+	./$(BUILD)/test_resolve
 	$(CC_HOST) $(HFLAGS) src/util.c src/log.c src/json.c src/fs.c tests/test_fs.c -lpthread -o $(BUILD)/test_fs
 	./$(BUILD)/test_fs > $(BUILD)/test_fs.out || (cat $(BUILD)/test_fs.out; false)
 	grep checks $(BUILD)/test_fs.out

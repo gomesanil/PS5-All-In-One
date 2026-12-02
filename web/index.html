@@ -34,7 +34,7 @@ h2 { font-size: 1.05em; margin: 0 0 12px; }
 label { display: block; font-weight: 600; font-size: .9em; margin: 10px 0 4px; }
 input[type=text], input[type=password], select, textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
   padding: 10px 12px; }
-textarea { min-height: 70px; resize: vertical; word-break: break-all; }
+textarea { min-height: 92px; resize: vertical; word-break: break-all; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row > .grow { flex: 1; min-width: 0; }
 .btn { font: inherit; font-weight: 600; border: 1px solid var(--line); background: var(--soft); color: var(--ink); padding: 9px 14px; border-radius: 10px;
@@ -200,7 +200,7 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
 const I18N = {
   en: {
     tab_downloads: "Downloads", tab_files: "Files", tab_log: "Log",
-    new_download: "New download", link: "Direct download links", link_hint: "Paste the link here (https://...). Several links: one per line.",
+    new_download: "New download", link: "Download links", link_hint: "Paste the link here (https://...). Several links: one per line. Direct links, or pages of Pixeldrain, MediaFire, Google Drive, Dropbox and GitHub.",
     folder: "Save to", choose: "Choose", connections: "Connections",
     download: "Download", downloads: "Downloads", no_downloads: "No downloads yet. Paste a link above.",
     need_url: "Paste a link first.", need_folder: "Choose a folder first.", added: "Added to the list.",
@@ -242,7 +242,7 @@ const I18N = {
   },
   pt: {
     tab_downloads: "Downloads", tab_files: "Arquivos", tab_log: "Log",
-    new_download: "Novo download", link: "Links diretos de download", link_hint: "Cole o link aqui (https://...). Vários links: um por linha.",
+    new_download: "Novo download", link: "Links de download", link_hint: "Cole o link aqui (https://...). Vários links: um por linha. Links diretos, ou páginas do Pixeldrain, MediaFire, Google Drive, Dropbox e GitHub.",
     folder: "Salvar em", choose: "Escolher", connections: "Conexões",
     download: "Baixar", downloads: "Downloads", no_downloads: "Nenhum download ainda. Cole um link acima.",
     need_url: "Cole um link primeiro.", need_folder: "Escolha uma pasta primeiro.", added: "Adicionado à lista.",

@@ -95,6 +95,7 @@ Only rules you can check by reading a diff.
 |---|---|
 | `src/main.c` | Start-up, single instance, shutdown, start notification. On the PC it runs from `$PS5DM_HOME` for browser checks |
 | `src/dl.c` | Download queue and engine: probe, segments, workers, split rule, refused connections, resume state |
+| `src/resolve.c` | Page links of known sites: where the file itself is |
 | `src/http.c` | HTTP/HTTPS client over `libSceHttp` with the embedded roots; host build uses plain sockets and HTTP only |
 | `src/fs.c` | File manager: roots, path checks, list, mkdir, rename, copy, move, delete, job worker |
 | `src/web.c`, `web/index.html` | Page server, HTTP API, and the single-file page (embedded at build time) |

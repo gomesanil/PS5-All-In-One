@@ -3,6 +3,7 @@
 #include "history.h"
 #include "http.h"
 #include "log.h"
+#include "resolve.h"
 #include "ui_text.h"
 #include "util.h"
 
@@ -51,6 +52,7 @@ typedef struct {
 struct dl {
     int used, id;
     char url[HTTP_URL_MAX];
+    char link[HTTP_URL_MAX];    /* the file's link: url, or what its site's page leads to */
     char final_url[HTTP_URL_MAX];
     char dir[FS_PATH_MAX];
     char name[256];
@@ -384,7 +386,7 @@ static int work_segment(worker_t *w, int si, char *buf)
 
         http_info_t info;
         int ignored_range = 0;
-        const char *url = use_original ? d->url : d->final_url;
+        const char *url = use_original ? d->link : d->final_url;
         http_conn_t *c = http_get(url, d->ranges ? pos : -1, d->ranges ? end : -1, d->insecure, &info, NULL, 0);
         if (c && info.page) {
             /* It was a file when the download started: a link that works once, or has expired */
@@ -402,7 +404,7 @@ static int work_segment(worker_t *w, int si, char *buf)
         }
         if (!c) {
             /* A signed redirect target can expire: go through the pasted link again */
-            if (info.status == 403 && !use_original && strcmp(d->url, d->final_url)) {
+            if (info.status == 403 && !use_original && strcmp(d->link, d->final_url)) {
                 use_original = 1;
                 continue;
             }
@@ -620,8 +622,11 @@ static void run(dl_t *d)
     host_of(d->url, host, sizeof(host));
     log_line("dl %d: starting %s, %d connection(s)%s", d->id, where, d->conns, d->insecure ? ", certificate not checked" : "");
 
+    /* A site's page link may lead to another place each time: it is looked up at every start */
+    if (!resolve_link(d->url, d->insecure, d->link, sizeof(d->link))) snprintf(d->link, sizeof(d->link), "%s", d->url);
+
     /* 1. Probe: one byte, to learn the size, whether ranges work, and where redirects end */
-    http_conn_t *c = http_get(d->url, 0, 0, d->insecure, &info, d->final_url, sizeof(d->final_url));
+    http_conn_t *c = http_get(d->link, 0, 0, d->insecure, &info, d->final_url, sizeof(d->final_url));
     if (!c) {
         d->page_error = info.page;
         if (d->stop) finish_stopped(d, d->stop);
@@ -652,7 +657,7 @@ static void run(dl_t *d)
     if (!d->name[0]) {
         char wanted[256];
         if (!info.filename[0] && !http_url_name(d->final_url, wanted, sizeof(wanted)) &&
-            !http_url_name(d->url, wanted, sizeof(wanted)))
+            !http_url_name(d->link, wanted, sizeof(wanted)))
             snprintf(wanted, sizeof(wanted), "download");
         pick_name(d, info.filename[0] ? info.filename : wanted);
         log_line("dl %d: file name %s", d->id, d->name);
