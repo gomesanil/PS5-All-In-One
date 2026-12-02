@@ -51,7 +51,6 @@ textarea { min-height: 92px; resize: vertical; word-break: break-all; }
 .fav { display: inline-flex; border: 1px solid var(--line); border-radius: 99px; overflow: hidden; background: var(--soft); max-width: 100%; }
 .fav button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: .88em; padding: 6px 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fav button.x { color: var(--mute); padding: 6px 12px 6px 2px; flex: none; }
-.sum { font-family: ui-monospace, Consolas, monospace; font-size: .85em; word-break: break-all; margin: 2px 0 10px; }
 details.adv { margin-top: 12px; } details.adv summary { cursor: pointer; font-weight: 600; font-size: .9em; }
 .hint { color: var(--mute); font-size: .85em; margin: 4px 0 0; }
 .msg { margin: 10px 0 0; font-size: .9em; }
@@ -76,8 +75,14 @@ details.adv { margin-top: 12px; } details.adv summary { cursor: pointer; font-we
 .roots button { text-align: left; }
 .roots small { display: block; font-weight: 400; color: var(--mute); font-size: .8em; }
 .roots .primary small { color: inherit; opacity: .85; }
-.path { font-family: ui-monospace, Consolas, monospace; font-size: .9em; word-break: break-all; margin: 6px 0 10px; color: var(--mute); }
+.path { font-family: ui-monospace, Consolas, monospace; font-size: .95em; word-break: break-all; margin: 6px 0 4px; color: var(--mute); }
 .toolbar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.bar-actions { position: sticky; top: 64px; z-index: 3; background: var(--card); padding: 6px 0 2px; }
+.bar-actions .count { align-self: center; margin-right: 4px; }
+.check.all { margin: 0 0 8px 13px; }
+.path button { border: 0; background: transparent; color: var(--blue); font: inherit; padding: 4px 2px; cursor: pointer; }
+.path button:disabled { color: var(--ink); cursor: default; font-weight: 700; }
+.item .go { color: var(--mute); flex: none; }
 .list { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--line); cursor: pointer; }
 .item:first-child { border-top: 0; }
@@ -177,21 +182,23 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
       <div class="roots" id="roots"></div>
       <div class="favs" id="fs-favs"></div>
       <div class="path" id="fs-path"></div>
-      <div class="toolbar">
-        <button class="btn small" id="fs-up" data-t="up"></button>
-        <button class="btn small" id="fs-mkdir" data-t="new_folder"></button>
-        <button class="btn small" id="fs-rename" data-t="rename"></button>
-        <button class="btn small" id="fs-copy" data-t="copy"></button>
-        <button class="btn small" id="fs-cut" data-t="cut"></button>
-        <button class="btn small" id="fs-paste"></button>
-        <button class="btn small danger" id="fs-delete" data-t="delete"></button>
-        <button class="btn small" id="fs-extract" data-t="extract"></button>
-        <button class="btn small" id="fs-hash" data-t="hash"></button>
-        <button class="btn small" id="fs-fav"></button>
-        <button class="btn small" id="fs-all" data-t="select_all"></button>
-        <button class="btn small" id="fs-refresh" data-t="refresh"></button>
-        <button class="btn small" id="fs-here" data-t="download_here"></button>
+      <div class="bar-actions">
+        <div class="toolbar" id="fs-plain">
+          <button class="btn small" id="fs-mkdir"></button>
+          <button class="btn small" id="fs-here"></button>
+          <button class="btn small" id="fs-fav"></button>
+        </div>
+        <div class="toolbar" id="fs-picked" hidden>
+          <b class="count" id="fs-count"></b>
+          <button class="btn small primary" id="fs-extract"></button>
+          <button class="btn small" id="fs-move"></button>
+          <button class="btn small" id="fs-copy"></button>
+          <button class="btn small" id="fs-rename"></button>
+          <button class="btn small danger" id="fs-delete"></button>
+          <button class="btn small" id="fs-none"></button>
+        </div>
       </div>
+      <label class="check all" id="fs-all-row"><input type="checkbox" id="fs-all"><span data-t="select_all"></span></label>
       <div class="list" id="fs-list"></div>
       <p class="msg" id="fs-msg" hidden></p>
     </div>
@@ -223,7 +230,7 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
 const I18N = {
   en: {
     tab_downloads: "Downloads", tab_files: "Files", tab_log: "Log",
-    new_download: "New download", link: "Download links", link_hint: "Paste the link here (https://...). Several links: one per line. Direct links, or pages of Pixeldrain, MediaFire, Google Drive, Dropbox and GitHub.",
+    new_download: "New download", link: "Paste one or more links, one per line", link_hint: "https://pixeldrain.com/u/abc123\nhttps://www.mediafire.com/file/abc123/game.zip\nhttps://abc123.s3.bhs.io.cloud.ovh.net/game.rar",
     folder: "Save to", choose: "Choose", connections: "Connections",
     download: "Download", downloads: "Downloads", no_downloads: "No downloads yet. Paste a link above.",
     need_url: "Paste a link first.", need_folder: "Choose a folder first.", added: "Added to the list.",
@@ -238,11 +245,11 @@ const I18N = {
     yes_cancel: "Cancel and delete", keep: "Keep downloading", back: "Back",
     new_link_t: "New link for \"{name}\"", new_link_hint: "Paste a fresh direct link to the same file. It resumes where it stopped if the file is the same.",
     save: "Save", ok: "OK",
-    up: "Up", new_folder: "New folder", rename: "Rename", copy: "Copy", cut: "Cut", paste: "Paste", paste_n: "Paste ({n})",
-    delete: "Delete", select_all: "Select all", refresh: "Refresh", download_here: "Download here",
+    up: "Up", new_folder: "New folder", rename: "Rename", copy: "Copy",
+    delete: "Delete", select_all: "Select all", select_none: "Clear", download_here: "Save downloads here", back_to: "Back to {name}", picked: "{n} selected",
     empty_folder: "This folder is empty.", free_of: "{free} free of {total}", no_roots: "No drive found.",
-    folder_name: "Folder name", new_name: "New name", select_one: "Select one item.", select_some: "Select at least one item.",
-    copied: "{n} item(s) copied. Open the target folder and press Paste.", cut_done: "{n} item(s) cut. Open the target folder and press Paste.",
+    folder_name: "Folder name", new_name: "New name",
+    move_to: "Move to which folder?", copy_to: "Copy to which folder?", move_here: "Move here", copy_here: "Copy here", same_folder: "They are already in this folder.",
     confirm_delete_t: "Delete for good?", confirm_delete: "These items will be deleted. The PS5 has no recycle bin, so this cannot be undone:",
     and_more: "and {n} more", yes_delete: "Delete",
     job_copy: "Copying", job_move: "Moving", job_delete: "Deleting",
@@ -259,19 +266,17 @@ const I18N = {
     subfolder: "Put everything in a new subfolder: {name}", exists: "\"{name}\" already exists in this folder. Nothing was extracted. Choose another folder or use a new subfolder.",
     delete_after: "Delete the archive when everything was extracted and checked", password_t: "Password of \"{name}\"",
     password_hint: "It is only used for this extraction. It is not saved.", wrong_password: "Wrong password. Try again.",
-    not_archive: "Select one zip, rar, 7z or tar file.", job_extract: "Extracting", added_n: "{n} downloads added.", bad_link: "Link {n}: {error}",
+    job_extract: "Extracting", added_n: "{n} downloads added.", bad_link: "Link {n}: {error}",
     advanced: "For sites that ask for a login", advanced_hint: "Easiest: in Chrome or Edge on a PC, start the download, open DevTools (F12), Network tab, right-click the download, Copy as cURL, and paste it in the link box. Or fill in the fields below. They go only to the link's own site and are forgotten when the download ends.",
     headers_one: "With these fields filled in, add one link at a time.", curl_bad: "This cURL command could not be read. Copy it again: Copy as cURL (cmd) or Copy as cURL (bash).",
     curl_post: "This command sends a form (POST). Copy the one of the download itself.",
-    limit: "Speed limit", no_limit: "No limit", fav_add: "☆ Add to favourites", fav_remove: "★ Remove from favourites",
-    hash: "MD5 / SHA-256", hash_t: "Checksum of \"{name}\"", hash_hint: "Paste here the MD5 or SHA-256 the site shows, to compare.", hash_same: "It matches. The file is right.",
-    hash_other: "It does not match. The file is not the same.", hash_length: "An MD5 has 32 characters and a SHA-256 has 64.", select_file: "Select one file.", job_hash: "Checking",
+    limit: "Speed limit", no_limit: "No limit", fav_add: "Add to favourites", fav_remove: "Remove from favourites",
     page_error: "This link opens a web page, not the file, or it has expired. Open it in your browser, press that site's download button, copy the link of the download itself (in the browser's downloads list: copy download link) and paste it in \"New link\".",
     lang_name: "English",
   },
   pt: {
     tab_downloads: "Downloads", tab_files: "Arquivos", tab_log: "Log",
-    new_download: "Novo download", link: "Links de download", link_hint: "Cole o link aqui (https://...). Vários links: um por linha. Links diretos, ou páginas do Pixeldrain, MediaFire, Google Drive, Dropbox e GitHub.",
+    new_download: "Novo download", link: "Cole um ou mais links, um por linha", link_hint: "https://pixeldrain.com/u/abc123\nhttps://www.mediafire.com/file/abc123/jogo.zip\nhttps://abc123.s3.bhs.io.cloud.ovh.net/jogo.rar",
     folder: "Salvar em", choose: "Escolher", connections: "Conexões",
     download: "Baixar", downloads: "Downloads", no_downloads: "Nenhum download ainda. Cole um link acima.",
     need_url: "Cole um link primeiro.", need_folder: "Escolha uma pasta primeiro.", added: "Adicionado à lista.",
@@ -286,11 +291,11 @@ const I18N = {
     yes_cancel: "Cancelar e apagar", keep: "Continuar baixando", back: "Voltar",
     new_link_t: "Novo link para \"{name}\"", new_link_hint: "Cole um link direto novo do mesmo arquivo. Ele continua de onde parou se o arquivo for o mesmo.",
     save: "Salvar", ok: "OK",
-    up: "Subir", new_folder: "Nova pasta", rename: "Renomear", copy: "Copiar", cut: "Recortar", paste: "Colar", paste_n: "Colar ({n})",
-    delete: "Apagar", select_all: "Selecionar tudo", refresh: "Atualizar", download_here: "Baixar aqui",
+    up: "Subir", new_folder: "Nova pasta", rename: "Renomear", copy: "Copiar",
+    delete: "Apagar", select_all: "Selecionar tudo", select_none: "Limpar", download_here: "Salvar downloads aqui", back_to: "Voltar para {name}", picked: "{n} selecionado(s)",
     empty_folder: "Esta pasta está vazia.", free_of: "{free} livres de {total}", no_roots: "Nenhum disco encontrado.",
-    folder_name: "Nome da pasta", new_name: "Novo nome", select_one: "Selecione um item.", select_some: "Selecione pelo menos um item.",
-    copied: "{n} item(ns) copiado(s). Abra a pasta de destino e aperte Colar.", cut_done: "{n} item(ns) recortado(s). Abra a pasta de destino e aperte Colar.",
+    folder_name: "Nome da pasta", new_name: "Novo nome",
+    move_to: "Mover para qual pasta?", copy_to: "Copiar para qual pasta?", move_here: "Mover para cá", copy_here: "Copiar para cá", same_folder: "Eles já estão nesta pasta.",
     confirm_delete_t: "Apagar de vez?", confirm_delete: "Estes itens vão ser apagados. O PS5 não tem lixeira, então não dá para desfazer:",
     and_more: "e mais {n}", yes_delete: "Apagar",
     job_copy: "Copiando", job_move: "Movendo", job_delete: "Apagando",
@@ -307,13 +312,11 @@ const I18N = {
     subfolder: "Colocar tudo numa subpasta nova: {name}", exists: "\"{name}\" já existe nesta pasta. Nada foi extraído. Escolha outra pasta ou use uma subpasta nova.",
     delete_after: "Apagar o compactado quando tudo for extraído e conferido", password_t: "Senha de \"{name}\"",
     password_hint: "É usada só nesta extração. Não fica salva.", wrong_password: "Senha errada. Tente de novo.",
-    not_archive: "Selecione um arquivo zip, rar, 7z ou tar.", job_extract: "Extraindo", added_n: "{n} downloads adicionados.", bad_link: "Link {n}: {error}",
+    job_extract: "Extraindo", added_n: "{n} downloads adicionados.", bad_link: "Link {n}: {error}",
     advanced: "Para sites que pedem login", advanced_hint: "Mais fácil: no Chrome ou Edge do PC, comece o download, abra o DevTools (F12), aba Rede, botão direito no download, Copiar como cURL, e cole na caixa do link. Ou preencha os campos abaixo. Eles só vão para o site do próprio link e são esquecidos quando o download termina.",
     headers_one: "Com estes campos preenchidos, adicione um link por vez.", curl_bad: "Não deu para ler este comando cURL. Copie de novo: Copiar como cURL (cmd) ou Copiar como cURL (bash).",
     curl_post: "Este comando envia um formulário (POST). Copie o do download em si.",
-    limit: "Limite de velocidade", no_limit: "Sem limite", fav_add: "☆ Adicionar às favoritas", fav_remove: "★ Tirar das favoritas",
-    hash: "MD5 / SHA-256", hash_t: "Verificação de \"{name}\"", hash_hint: "Cole aqui o MD5 ou SHA-256 que o site mostra, para comparar.", hash_same: "É igual. O arquivo está certo.",
-    hash_other: "É diferente. O arquivo não é o mesmo.", hash_length: "Um MD5 tem 32 caracteres e um SHA-256 tem 64.", select_file: "Selecione um arquivo.", job_hash: "Verificando",
+    limit: "Limite de velocidade", no_limit: "Sem limite", fav_add: "Favoritar pasta", fav_remove: "Tirar das favoritas",
     page_error: "Este link abre uma página, não o arquivo, ou já venceu. Abra ele no navegador, aperte o botão de baixar do site, copie o link do download em si (na lista de downloads do navegador: copiar link do download) e cole em \"Novo link\".",
     lang_name: "Português",
   },
@@ -337,7 +340,7 @@ function applyLang() {
   $("lang").value = lang;
   document.querySelectorAll("[data-t]").forEach(function (e) { e.textContent = t(e.getAttribute("data-t")); });
   document.querySelectorAll("[data-tp]").forEach(function (e) { e.placeholder = t(e.getAttribute("data-tp")); });
-  renderDownloads(); renderHistory(); renderFs(); renderPaste(); settingsShown = ""; renderSettings();
+  renderDownloads(); renderHistory(); renderFs(); settingsShown = ""; renderSettings();
 }
 
 function fmtBytes(n) {
@@ -619,7 +622,8 @@ function renderFavs(box, onPick) {
   });
 }
 function renderFavButton() {
-  $("fs-fav").textContent = t(favorites().indexOf(fsPath) >= 0 ? "fav_remove" : "fav_add");
+  const fav = favorites().indexOf(fsPath) >= 0;
+  $("fs-fav").textContent = (fav ? "★ " : "☆ ") + t(fav ? "fav_remove" : "fav_add");
   $("fs-fav").disabled = !fsPath;
 }
 function renderSettings() {
@@ -874,23 +878,8 @@ async function askPassword(j) {
   if (pw) sendExtract(req, pw);
 }
 
-/* ---------- checksums ---------- */
-let hashing = false;
-async function showHash(j) {
-  const sums = j.result.split(" "), node = el("div"), input = el("input"), said = el("p", "msg");
-  ["MD5", "SHA-256"].forEach(function (n, i) { node.appendChild(el("b", "", n)); node.appendChild(el("div", "sum", sums[i])); });
-  input.type = "text"; input.spellcheck = false;
-  input.oninput = function () {
-    const v = input.value.replace(/\s/g, "").toLowerCase(), same = sums.indexOf(v) >= 0;
-    said.textContent = !v ? "" : same ? t("hash_same") : v.length === 32 || v.length === 64 ? t("hash_other") : t("hash_length");
-    said.className = "msg " + (same ? "ok" : "bad");
-  };
-  node.appendChild(input); node.appendChild(el("p", "hint", t("hash_hint"))); node.appendChild(said);
-  await modal({ title: t("hash_t", { name: j.path.slice(j.path.lastIndexOf("/") + 1) }), node: node, no: null });
-}
-
 /* ---------- files ---------- */
-let fsPath = "", fsData = null, roots = [], selected = {}, clip = null, fsMsgTimer = null;
+let fsPath = "", fsData = null, roots = [], selected = {}, fsMsgTimer = null;
 function fsMsg(text, bad) {
   const m = $("fs-msg"); m.hidden = !text; m.textContent = text || ""; m.className = "msg " + (bad ? "bad" : "ok");
   clearTimeout(fsMsgTimer); if (text) fsMsgTimer = setTimeout(function () { fsMsg(""); }, bad ? 10000 : 5000);
@@ -925,92 +914,107 @@ function renderRoots(box, onPick, current) {
     box.appendChild(b);
   });
 }
+/* Where we are: each folder of the path is a button */
+function renderPath() {
+  const box = $("fs-path"); box.innerHTML = "";
+  if (!fsData) return;
+  const root = roots.filter(function (r) { return fsPath === r.path || fsPath.indexOf(r.path + "/") === 0; })[0];
+  let at = root ? root.path : "";
+  const add = function (text, path) {
+    const b = el("button", "", text);
+    b.disabled = path === fsPath; b.onclick = function () { openFolder(path); };
+    box.appendChild(b);
+  };
+  if (root) add(at, at);
+  fsPath.slice(at.length).split("/").filter(Boolean).forEach(function (name) {
+    at = joinPath(at, name);
+    box.appendChild(el("span", "", " › ")); add(name, at);
+  });
+}
+/* With nothing selected, what can be done to the folder; with a selection, only what can be done to it */
+function renderActions() {
+  const sel = selectedPaths(), one = sel.length === 1, label = function (id, icon, key) { $(id).textContent = icon + " " + t(key); };
+  $("fs-plain").hidden = sel.length > 0;
+  $("fs-picked").hidden = !sel.length;
+  $("fs-count").textContent = t("picked", { n: sel.length });
+  label("fs-mkdir", "➕", "new_folder"); label("fs-here", "⬇️", "download_here");
+  label("fs-extract", "📦", "extract"); label("fs-move", "➡️", "move"); label("fs-copy", "📄", "copy");
+  label("fs-rename", "✏️", "rename"); label("fs-delete", "🗑️", "delete"); $("fs-none").textContent = "✕ " + t("select_none");
+  $("fs-extract").hidden = !one || !ARCHIVE.test(sel[0]);
+  $("fs-rename").hidden = !one;
+  $("fs-all-row").hidden = !fsData || !fsData.entries.length;
+  $("fs-all").checked = !!fsData && fsData.entries.length > 0 && fsData.entries.every(function (e) { return selected[joinPath(fsData.path, e.name)]; });
+  $("fs-all").indeterminate = sel.length > 0 && !$("fs-all").checked;
+  renderFavButton();
+}
 function renderFs() {
   if (!$("fs-list")) return;
   renderRoots($("roots"), openFolder, fsPath);
   const list = $("fs-list"); list.innerHTML = "";
-  $("fs-path").textContent = fsPath;
-  $("fs-up").disabled = !fsData || fsData.root;
-  renderFavButton();
+  renderPath();
+  renderActions();
   if (!fsData) return;
+  if (!fsData.root) {
+    const up = parentOf(fsPath), row = el("div", "item");
+    row.appendChild(el("span", "ic", "⬅️")); row.appendChild(el("span", "nm", t("back_to", { name: up.slice(up.lastIndexOf("/") + 1) })));
+    row.onclick = function () { openFolder(up); };
+    list.appendChild(row);
+  }
   if (!fsData.entries.length) list.appendChild(el("p", "empty", t("empty_folder")));
   fsData.entries.forEach(function (e) {
     const full = joinPath(fsData.path, e.name);
     const row = el("div", "item" + (selected[full] ? " sel" : ""));
     const cb = el("input"); cb.type = "checkbox"; cb.checked = !!selected[full];
-    cb.onclick = function (ev) { ev.stopPropagation(); selected[full] = cb.checked; row.classList.toggle("sel", cb.checked); };
+    cb.onclick = function (ev) { ev.stopPropagation(); pick(); };
+    const pick = function () { selected[full] = cb.checked; row.classList.toggle("sel", cb.checked); renderActions(); };
     row.appendChild(cb);
     row.appendChild(el("span", "ic", e.dir ? "📁" : /\.f?pkg$/i.test(e.name) ? "💿" : ARCHIVE.test(e.name) ? "📦" : "📄"));
     row.appendChild(el("span", "nm", e.name));
     row.appendChild(el("span", "sz", e.dir ? "" : fmtBytes(e.size)));
     row.appendChild(el("span", "dt", fmtDate(e.mtime)));
+    if (e.dir) row.appendChild(el("span", "go", "›"));
     row.onclick = function () {
       if (e.dir) openFolder(full);
-      else { cb.checked = !cb.checked; selected[full] = cb.checked; row.classList.toggle("sel", cb.checked); }
+      else { cb.checked = !cb.checked; pick(); }
     };
     list.appendChild(row);
   });
 }
-function renderPaste() {
-  const b = $("fs-paste"); if (!b) return;
-  b.textContent = clip ? t("paste_n", { n: clip.paths.length }) : t("paste");
-  b.disabled = !clip;
-}
-$("fs-up").onclick = function () { if (fsData && !fsData.root) openFolder(parentOf(fsPath)); };
-$("fs-refresh").onclick = function () { openFolder(fsPath); };
-$("fs-all").onclick = function () {
-  if (!fsData) return;
-  const all = fsData.entries.every(function (e) { return selected[joinPath(fsData.path, e.name)]; });
-  fsData.entries.forEach(function (e) { selected[joinPath(fsData.path, e.name)] = !all; });
+$("fs-all").onchange = function () {
+  const on = $("fs-all").checked;
+  fsData.entries.forEach(function (e) { selected[joinPath(fsData.path, e.name)] = on; });
   renderFs();
 };
+$("fs-none").onclick = function () { selected = {}; renderFs(); };
 $("fs-mkdir").onclick = async function () {
   const name = await modal({ title: t("new_folder"), input: "", hint: t("folder_name"), yes: t("save") });
   if (!name || !name.trim()) return;
   try { await api("POST", "/api/fs/mkdir", { path: joinPath(fsPath, name.trim()) }); openFolder(fsPath); } catch (e) { fsMsg(e.message, true); }
 };
 $("fs-rename").onclick = async function () {
-  const sel = selectedPaths();
-  if (sel.length !== 1) { fsMsg(t("select_one"), true); return; }
-  const old = sel[0].slice(sel[0].lastIndexOf("/") + 1);
+  const sel = selectedPaths(), old = sel[0].slice(sel[0].lastIndexOf("/") + 1);
   const name = await modal({ title: t("rename"), input: old, hint: t("new_name"), yes: t("save") });
   if (!name || !name.trim() || name.trim() === old) return;
   try { await api("POST", "/api/fs/rename", { path: sel[0], name: name.trim() }); openFolder(fsPath); } catch (e) { fsMsg(e.message, true); }
 };
-function toClip(op) {
+async function sendTo(op) {
   const sel = selectedPaths();
-  if (!sel.length) { fsMsg(t("select_some"), true); return; }
-  clip = { op: op, paths: sel };
-  selected = {}; renderFs(); renderPaste();
-  fsMsg(t(op === "copy" ? "copied" : "cut_done", { n: sel.length }), false);
+  const to = await pickFolder(fsPath, { title: t(op + "_to"), yes: t(op + "_here") });
+  if (!to) return;
+  if (op === "move" && to === fsPath) { fsMsg(t("same_folder"), true); return; }
+  try { await api("POST", "/api/fs/paste", { op: op, from: sel, to: to }); selected = {}; renderFs(); jobWatch = true; poll(); }
+  catch (e) { fsMsg(e.message, true); }
 }
-$("fs-copy").onclick = function () { toClip("copy"); };
-$("fs-cut").onclick = function () { toClip("move"); };
-$("fs-paste").onclick = async function () {
-  if (!clip) return;
-  try {
-    await api("POST", "/api/fs/paste", { op: clip.op, from: clip.paths, to: fsPath });
-    if (clip.op === "move") clip = null;
-    renderPaste(); jobWatch = true; poll();
-  } catch (e) { fsMsg(e.message, true); }
-};
+$("fs-move").onclick = function () { sendTo("move"); };
+$("fs-copy").onclick = function () { sendTo("copy"); };
 $("fs-delete").onclick = async function () {
   const sel = selectedPaths();
-  if (!sel.length) { fsMsg(t("select_some"), true); return; }
   const ok = await modal({ title: t("confirm_delete_t"), text: t("confirm_delete"), items: sel, yes: t("yes_delete"), danger: true });
   if (!ok) return;
   try { await api("POST", "/api/fs/delete", { paths: sel }); jobWatch = true; poll(); } catch (e) { fsMsg(e.message, true); }
 };
 $("fs-extract").onclick = function () {
-  const sel = selectedPaths();
-  if (sel.length !== 1 || !ARCHIVE.test(sel[0])) { fsMsg(t("not_archive"), true); return; }
-  extractFile(sel[0]);
-};
-$("fs-hash").onclick = async function () {
-  const sel = selectedPaths();
-  const file = sel.length === 1 && fsData.entries.some(function (e) { return !e.dir && joinPath(fsData.path, e.name) === sel[0]; });
-  if (!file) { fsMsg(t("select_file"), true); return; }
-  try { await api("POST", "/api/fs/hash", { path: sel[0] }); hashing = jobWatch = true; poll(); } catch (e) { fsMsg(e.message, true); }
+  extractFile(selectedPaths()[0]);
 };
 $("fs-fav").onclick = function () { if (fsPath) setFavorite(fsPath, favorites().indexOf(fsPath) < 0); };
 $("fs-here").onclick = function () {
@@ -1039,7 +1043,6 @@ function renderJob() {
     if (j.code === "need_password" || j.code === "wrong_password") { jobWatch = false; jobShowUntil = 0; box.hidden = true; askPassword(j); return; }
     extracting = null;
   }
-  if (j.state !== "running" && hashing && j.op === "hash") { hashing = false; if (j.state === "done") showHash(j); }
   if (j.state !== "running" && jobWatch) { jobWatch = false; jobShowUntil = Date.now() + 8000; if (tab === "fs") openFolder(fsPath); }
 }
 

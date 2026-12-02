@@ -1,6 +1,6 @@
 # AGENTS.md
 
-PS5 Download Manager is a payload for jailbroken PS5 consoles, written in C. The user pastes a link on a web page served by the console, and the PS5 downloads the file straight to a folder it chooses, using several connections at once to go faster. A small file manager on the same page lets the user pick folders, move, copy, paste and delete.
+PS5 Download Manager is a payload for jailbroken PS5 consoles, written in C. The user pastes a link on a web page served by the console, and the PS5 downloads the file straight to a folder it chooses, using several connections at once to go faster. A small file manager on the same page lets the user pick folders, move, copy and delete.
 
 This project is developed by AI agents with one human, the maintainer, who tests on a real PS5. This file is the source of truth for agents. `CLAUDE.md` only points here.
 
@@ -103,7 +103,6 @@ Only rules you can check by reading a diff.
 | `src/arc*.c`, `src/extract.c` | Archives: parts and decryption as one plain file, and the extraction job over libarchive |
 | `deps.mk`, `src/deps/`, `tools/get-deps.sh` | The extraction libraries: how they are fetched and built |
 | `src/settings.c` | Speed limit and favourite folders |
-| `src/hash.c` | MD5 and SHA-256 job |
 | `src/json.c` | Small JSON reader and writer for the API and the saved state |
 | `src/launcher.c` | Media tab tile (`PSDM00001`) |
 | `src/log.c`, `src/ui_text.c`, `src/util.c` | Log file, notifications and their texts, clock and threads |

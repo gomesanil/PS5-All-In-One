@@ -26,7 +26,7 @@ XZ_C := $(addprefix $(XZ_L)/common/, common.c filter_common.c filter_decoder.c e
         $(addprefix $(XZ_L)/simple/, arm.c arm64.c armthumb.c ia64.c powerpc.c riscv.c simple_coder.c simple_decoder.c sparc.c x86.c)
 Z_C  := $(addprefix $(Z)/, adler32.c crc32.c inffast.c inflate.c inftrees.c zutil.c)
 ZSTD_C := $(wildcard $(ZSTD)/common/*.c $(ZSTD)/decompress/*.c)
-MBED_C := $(addprefix $(MBED)/library/, aes.c aesni.c constant_time.c md.c md5.c pkcs5.c platform.c platform_util.c sha1.c sha256.c version.c)
+MBED_C := $(addprefix $(MBED)/library/, aes.c aesni.c constant_time.c md.c pkcs5.c platform.c platform_util.c sha1.c sha256.c version.c)
 
 DEPS_C := $(LA_C) $(XZ_C) $(Z_C) $(ZSTD_C) $(MBED_C)
 DEPS_O := $(patsubst $(TP)/%.c,$(DEPS_BUILD)/%.o,$(DEPS_C))

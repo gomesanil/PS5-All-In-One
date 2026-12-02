@@ -10,7 +10,7 @@ In scope:
 - A queue: pause, resume, cancel, retry, and replace the link of a paused or failed download (host tokens expire). Downloads survive a payload restart and rest mode.
 - A file manager inside the allowed roots: browse, new folder, rename, copy, move, paste, delete.
 - A cookie, Authorization, Referer and User-Agent for a link, typed or taken from a pasted "Copy as cURL" command.
-- A speed limit for all downloads together, favourite folders, and the MD5 and SHA-256 of a file.
+- A speed limit for all downloads together, and favourite folders.
 - Keeping the console awake while a download or a file job runs.
 - Extraction of zip, rar (4 and 5), 7z, tar, tar.gz and tar.xz archives, with a password and in parts. It is always started by the user, never on its own.
 - A page on port 8130, also reachable from a Media tab tile, usable from a phone, a PC or the PS5 browser.
@@ -88,7 +88,7 @@ Only the site the user pasted is asked. Google sends its files from another of i
 ### Speed limit and staying awake
 
 - All connections take turns on one clock, so the limit holds for their sum. It can change while a download runs.
-- While there is work, every 25 s the payload calls `sceSystemServicePowerTick` and `sceShellCoreUtilResetAutoPowerDownTimer`. What they return is in the log once. Not seen on the console yet.
+- While there is work, every 25 s the payload calls `sceSystemServicePowerTick` and `sceShellCoreUtilResetAutoPowerDownTimer`. What they return is in the log once. Both exist and returned 0 on the console (13.60, 2 Dec); whether they hold rest mode off was not seen yet.
 
 ### Files on disk
 
@@ -103,7 +103,7 @@ Only the site the user pasted is asked. Google sends its files from another of i
 - Allowed roots: `/data`, `/mnt/usb0` to `/mnt/usb7`, `/mnt/ext0`, `/mnt/ext1`. Only roots that are mounted show up, with free space.
 - Every path from the page goes through `realpath` and must stay inside a root. `..`, symlinks out of a root and the roots themselves as a target of delete or move are refused.
 - Rename and move on the same filesystem use `rename`. Move across filesystems is copy then delete, as a job with progress and cancel. A cancelled copy removes what it wrote.
-- Copy and paste: the page keeps the clipboard (cut or copy, list of paths); paste sends one job to the payload.
+- Move and copy: the page asks for the target folder and sends one job to the payload.
 - Delete is recursive and runs as a job. The page asks for confirmation every time, naming what will be deleted.
 - A folder with a download in progress cannot be moved or deleted.
 
@@ -150,7 +150,6 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `POST /api/fs/delete` | `{paths}`. Starts a job. |
 | `POST /api/fs/extract` | `{path, to, password?, subfolder?, delete?}` (`subfolder` defaults to true). Starts a job; `path` may be any part. The job's `code` says why it failed: `need_password`, `wrong_password`, `missing` (a part), `space`, `damaged`, `unsupported`, `unsafe`, `busy`, `write`, `exists` (without `subfolder`: a name is taken, and `error` is that name). |
 | `POST /api/fs/job/cancel` | Cancel the running job |
-| `POST /api/fs/hash` | `{path}`. Starts a job; its `result` is `<md5> <sha256>`. |
 | `POST /api/settings` | `{limit}` in bytes a second, 0 for none. `/api/state` has it in `settings`. |
 | `POST /api/favorites` | `{path, on}`. `/api/state` lists them in `settings`. |
 | `GET /api/log[?since=N]` | Up to 32 KB of the log. `X-Log-Offset` says where the next read starts. |
@@ -167,7 +166,7 @@ The policy is to test the main path only.
 - Host tests (`make test`) cover what runs without a PS5: the segment planner and the split rule, `Content-Range` and `Content-Disposition` parsing, file name cleaning, the state file round trip, and the path checks of the file manager.
 - `tests/test_dl_local.c` runs the real engine over the host HTTP client against a local server written in the test. The server can refuse ranges, cut connections, answer slowly per connection, and change the file between runs. It checks that the file comes out byte for byte, that resume keeps what was done, and that a changed file restarts.
 - File manager operations are tested on a temporary folder on the host.
-- `tests/test_resolve.c` covers the page links, `tests/test_tools.c` the settings and checksums, and `tests/test_curl.js` the cURL reader (run where node is installed).
+- `tests/test_resolve.c` covers the page links, `tests/test_settings.c` the settings, and `tests/test_curl.js` the cURL reader (run where node is installed).
 - Speed, HTTPS, and behaviour on exFAT and in rest mode are validated by the maintainer on a PS5. Commit messages and release notes say which parts were validated where.
 
 Reference for speed on the PS5, measured from `/api/state` on the same file and network:
@@ -204,6 +203,9 @@ Every test ELF costs the maintainer a trip to the console, so a build covers the
 3. Polish and release: settings, README with screenshots, first release.
 
 ## Decisions
+
+- **2026-12-02: no checksums on the page** (maintainer). The button only got in the way.
+- **2026-12-02: the file manager shows actions only for what is selected** (maintainer found the row of buttons confusing). Move and copy ask for the folder at once, instead of cut, copy and paste.
 
 - **2026-12-02: libarchive, mbedTLS, zlib, liblzma and zstd for extraction** (maintainer). libarchive does not open rar and 7z with a password, so that part is ours, with no UnRAR code: its licence does not combine with the GPL.
 

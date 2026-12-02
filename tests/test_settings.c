@@ -1,10 +1,8 @@
-/* Settings and the checksum job, on a temporary folder */
+/* Settings, on a temporary folder */
 #include "fs.h"
-#include "hash.h"
 #include "json.h"
 #include "log.h"
 #include "settings.h"
-#include "util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -65,38 +63,9 @@ static void test_settings_survive_a_restart_and_follow_folders(void)
     check(settings_limit() == 0, "the limit is taken off");
 }
 
-static void test_hash_known_file_gives_known_sums(void)
-{
-    /* arrange */
-    char path[400], err[200] = "", state[16] = "", result[128] = "";
-    snprintf(path, sizeof(path), "%s/abc.txt", g_root);
-    FILE *f = fopen(path, "wb");
-    fputs("abc", f);
-    fclose(f);
-    /* act */
-    int ok = hash_start(path, err, sizeof(err));
-    for (int i = 0; i < 500; i++) {
-        jb_t b;
-        jb_init(&b);
-        jb_printf(&b, "{");
-        fs_job_json(&b);
-        jb_printf(&b, "}");
-        json_str(json_get(b.buf, "job"), "state", state, sizeof(state));
-        json_str(json_get(b.buf, "job"), "result", result, sizeof(result));
-        jb_free(&b);
-        if (strcmp(state, "running")) break;
-        sleep_ms(10);
-    }
-    /* assert */
-    check(ok && !strcmp(state, "done"), "the checksum job ends");
-    check(!strcmp(result, "900150983cd24fb0d6963f7d28e17f72 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
-          "MD5 and SHA-256 of abc");
-    check(!hash_start("/etc/passwd", err, sizeof(err)) && !hash_start(g_root, err, sizeof(err)), "files outside and folders are refused");
-}
-
 int main(void)
 {
-    char tmpl[] = "/tmp/ps5dm_tools_XXXXXX", logp[300], cmd[300];
+    char tmpl[] = "/tmp/ps5dm_settings_XXXXXX", logp[300], cmd[300];
     if (!mkdtemp(tmpl)) return 1;
     snprintf(g_root, sizeof(g_root), "%s", tmpl);
     snprintf(logp, sizeof(logp), "%s/log.txt", g_root);
@@ -104,10 +73,8 @@ int main(void)
     const char *roots[] = { g_root };
     fs_set_roots(roots, 1);
     test_settings_survive_a_restart_and_follow_folders();
-    test_hash_known_file_gives_known_sums();
-    fs_stop();
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     if (system(cmd) != 0) printf("cleanup failed\n");
-    printf("test_tools: %d checks, %d failures\n", g_checks, g_failures);
+    printf("test_settings: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures != 0;
 }

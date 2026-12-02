@@ -187,11 +187,9 @@ class H(BaseHTTPRequestHandler):
                 JOB = {"op": op, "state": "running", "count": len(paths), "total": 6 * GB if op != "delete" else 12, "done": 0,
                        "current": paths[0].rsplit("/", 1)[1] if paths else "", "to": b.get("to", ""), "error": "", "paths": paths}
                 return self.send(200, {"ok": True})
-            if u.path in ("/api/fs/extract", "/api/fs/hash"):
-                op = u.path.rsplit("/", 1)[1]
-                JOB = {"op": op, "state": "running", "count": 1, "total": 6 * GB, "done": 0, "current": b["path"].rsplit("/", 1)[1],
-                       "to": b.get("to", ""), "path": b["path"], "code": "", "error": "", "paths": [],
-                       "result": "900150983cd24fb0d6963f7d28e17f72 " + "ba7816bf8f01cfea414140de5dae2223" * 2 if op == "hash" else ""}
+            if u.path == "/api/fs/extract":
+                JOB = {"op": "extract", "state": "running", "count": 1, "total": 6 * GB, "done": 0, "current": b["path"].rsplit("/", 1)[1],
+                       "to": b.get("to", ""), "path": b["path"], "code": "", "error": "", "paths": []}
                 return self.send(200, {"ok": True})
             if u.path == "/api/settings":
                 SETTINGS["limit"] = b["limit"]

@@ -2,7 +2,6 @@
 #include "dl.h"
 #include "extract.h"
 #include "fs.h"
-#include "hash.h"
 #include "history.h"
 #include "http.h"
 #include "json.h"
@@ -300,9 +299,6 @@ static void api_fs(int fd, const char *method, const char *rest, const char *que
                  extract_start(path, to, pw, json_bool(body, "subfolder", 1), json_bool(body, "delete", 0), err, sizeof(err));
         memset(pw, 0, sizeof(pw));
         respond_result(fd, ok, err[0] ? err : "path and to are required");
-    } else if (!strcmp(rest, "hash")) {
-        int ok = json_str(body, "path", path, sizeof(path)) && hash_start(path, err, sizeof(err));
-        respond_result(fd, ok, err[0] ? err : "path is required");
     } else if (!strcmp(rest, "job/cancel")) {
         fs_job_cancel();
         respond_result(fd, 1, NULL);

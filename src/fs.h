@@ -63,10 +63,10 @@ void fs_job_json(jb_t *b);
 /* 1 while a job runs. */
 int fs_job_running(void);
 
-/* ---- for the jobs of extract.c and hash.c ---- */
+/* ---- for the extraction job (extract.c) ---- */
 
-/* Reserves the job for op ("extract" or "hash") on path, into to. Returns 0 with err set when one is running. */
-int fs_job_begin(const char *op, const char *path, const char *to, char *err, size_t errn);
+/* Reserves the job for an extraction of path into to. Returns 0 with err set when one is running. */
+int fs_job_begin(const char *path, const char *to, char *err, size_t errn);
 /* Runs fn as the reserved job; it returns 1 on success. */
 int fs_job_launch(int (*fn)(void), char *err, size_t errn);
 /* From the job: its total, what was done, what it is on, whether to stop, and why it failed. */
@@ -75,8 +75,6 @@ void fs_job_add(long long n);
 void fs_job_current(const char *path);
 int fs_job_cancelled(void);
 void fs_job_error(const char *code, const char *msg);
-/* What the job found, for the page. */
-void fs_job_result(const char *text);
 
 /* 1 when a download is writing path. */
 int fs_path_busy(const char *path);
