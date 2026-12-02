@@ -1,5 +1,6 @@
 #include "dl.h"
 #include "fs.h"
+#include "history.h"
 #include "http.h"
 #include "launcher.h"
 #include "log.h"
@@ -176,6 +177,8 @@ int main(void)
     if (!http_init()) log_line("main: the HTTP library did not start: downloads will fail");
     log_step("starting downloads");
     fs_set_busy_check(dl_busy_path);
+    fs_set_changed(history_path_changed);
+    history_init(STATE_DIR);
     if (!dl_init(STATE_DIR)) log_line("main: the download queue did not start");
     log_step("starting the page");
     if (!web_init(PSDM_PORT, LOG_PATH)) log_line("main: the page did not start");

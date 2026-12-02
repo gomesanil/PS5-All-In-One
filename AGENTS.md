@@ -97,6 +97,7 @@ Only rules you can check by reading a diff.
 | `src/http.c` | HTTP/HTTPS client over `libSceHttp` with the embedded roots; host build uses plain sockets and HTTP only |
 | `src/fs.c` | File manager: roots, path checks, list, mkdir, rename, copy, move, delete, job worker |
 | `src/web.c`, `web/index.html` | Page server, HTTP API, and the single-file page (embedded at build time) |
+| `src/history.c` | Finished and cancelled downloads, and where each file is now |
 | `src/json.c` | Small JSON reader and writer for the API and the saved state |
 | `src/launcher.c` | Media tab tile (`PSDM00001`) |
 | `src/log.c`, `src/ui_text.c`, `src/util.c` | Log file, notifications and their texts, clock and threads |

@@ -79,7 +79,8 @@ textarea { min-height: 70px; resize: vertical; word-break: break-all; }
 .item .nm { flex: 1; min-width: 0; word-break: break-all; }
 .item .sz, .item .dt { color: var(--mute); font-size: .85em; white-space: nowrap; }
 @media (max-width: 640px) { .item .dt { display: none; } .stats { grid-template-columns: 1fr 1fr; } }
-.job { margin-top: 10px; }
+#job { position: sticky; top: 72px; z-index: 4; }
+.badge.deleted, .badge.cancelled { color: var(--bad); } .badge.missing { color: var(--warn); }
 pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
 .modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 20; }
 .modal { background: var(--card); border-radius: 16px; border: 1px solid var(--line); padding: 18px; width: 100%; max-width: 560px; max-height: 90vh; overflow: auto; }
@@ -111,6 +112,10 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
   <button id="tab-log" data-t="tab_log"></button>
 </nav>
 <main>
+  <div class="card" id="job" hidden>
+        <div class="row"><div class="grow" id="job-text"></div><button class="btn small danger" id="job-cancel" data-t="cancel"></button></div>
+        <div class="bar" id="job-bar"><div></div></div>
+      </div>
   <section id="page-dl">
     <div class="card phone" id="phone-card" hidden>
       <div class="qr" id="qr" aria-hidden="true"></div>
@@ -139,6 +144,10 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
       <h2 data-t="downloads"></h2>
       <div id="dl-list"></div>
     </div>
+    <div class="card">
+      <h2 data-t="history"></h2>
+      <div id="history"></div>
+    </div>
   </section>
 
   <section id="page-fs" hidden>
@@ -159,10 +168,6 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
       </div>
       <div class="list" id="fs-list"></div>
       <p class="msg" id="fs-msg" hidden></p>
-      <div class="job" id="job" hidden>
-        <div class="row"><div class="grow" id="job-text"></div><button class="btn small danger" id="job-cancel" data-t="cancel"></button></div>
-        <div class="bar" id="job-bar"><div></div></div>
-      </div>
     </div>
   </section>
 
@@ -202,7 +207,7 @@ const I18N = {
     conns_val: "{active} open of {asked}", conns_accepted: "server took {n}", conns_refused: "{n} refused", no_ranges: "1 (the server cannot split)",
     saved_in: "Folder",
     pause: "Pause", resume: "Resume", cancel: "Cancel", retry: "Try again",
-    new_link: "New link", remove: "Remove from list", open_folder: "Open folder",
+    new_link: "New link", open_folder: "Open folder",
     confirm_cancel_t: "Cancel this download?", confirm_cancel: "\"{name}\" stops and the part already downloaded ({done}) is deleted. This cannot be undone.",
     yes_cancel: "Cancel and delete", keep: "Keep downloading", back: "Back",
     new_link_t: "New link for \"{name}\"", new_link_hint: "Paste a fresh direct link to the same file. It resumes where it stopped if the file is the same.",
@@ -221,6 +226,9 @@ const I18N = {
     yes_exit: "Stop", stopped: "The payload stopped. Send the ELF again to use it.", offline: "No answer from the PS5.",
     phone_title: "Use it on your phone",
     phone_text: "Point the phone's camera at the code, or type the address below. Paste the download link there: the PS5 downloads it and both screens show the progress.",
+    history: "Download history", no_history: "Finished and cancelled downloads show up here.",
+    h_done: "on the PS5", h_missing: "not found", h_deleted: "deleted", h_cancelled: "cancelled",
+    move: "Move", delete_file: "Delete file", forget: "Remove from history",
     lang_name: "English",
   },
   pt: {
@@ -235,7 +243,7 @@ const I18N = {
     conns_val: "{active} abertas de {asked}", conns_accepted: "servidor aceitou {n}", conns_refused: "{n} recusadas", no_ranges: "1 (o servidor não divide)",
     saved_in: "Pasta",
     pause: "Pausar", resume: "Continuar", cancel: "Cancelar", retry: "Tentar de novo",
-    new_link: "Novo link", remove: "Tirar da lista", open_folder: "Abrir pasta",
+    new_link: "Novo link", open_folder: "Abrir pasta",
     confirm_cancel_t: "Cancelar este download?", confirm_cancel: "\"{name}\" para e a parte já baixada ({done}) é apagada. Não dá para desfazer.",
     yes_cancel: "Cancelar e apagar", keep: "Continuar baixando", back: "Voltar",
     new_link_t: "Novo link para \"{name}\"", new_link_hint: "Cole um link direto novo do mesmo arquivo. Ele continua de onde parou se o arquivo for o mesmo.",
@@ -254,6 +262,9 @@ const I18N = {
     yes_exit: "Parar", stopped: "O payload parou. Mande o ELF de novo para usar.", offline: "O PS5 não responde.",
     phone_title: "Use no celular",
     phone_text: "Aponte a câmera do celular para o código, ou digite o endereço abaixo. Cole o link do download por lá: o PS5 baixa e as duas telas mostram o progresso.",
+    history: "Histórico de downloads", no_history: "Downloads concluídos e cancelados aparecem aqui.",
+    h_done: "no PS5", h_missing: "não encontrado", h_deleted: "excluído", h_cancelled: "cancelado",
+    move: "Mover", delete_file: "Excluir arquivo", forget: "Tirar do histórico",
     lang_name: "Português",
   },
 };
@@ -276,7 +287,7 @@ function applyLang() {
   $("lang").value = lang;
   document.querySelectorAll("[data-t]").forEach(function (e) { e.textContent = t(e.getAttribute("data-t")); });
   document.querySelectorAll("[data-tp]").forEach(function (e) { e.placeholder = t(e.getAttribute("data-tp")); });
-  renderDownloads(); renderFs(); renderPaste();
+  renderDownloads(); renderHistory(); renderFs(); renderPaste();
 }
 
 function fmtBytes(n) {
@@ -534,6 +545,7 @@ async function poll() {
     $("ver").textContent = "v" + state.version;
     renderPhone();
     renderDownloads(); renderJob();
+    if (tab === "dl") loadHistory();
   } catch (e) {
     online = false;
   }
@@ -575,7 +587,7 @@ async function act(fn) { try { await fn(); } catch (e) { await modal({ title: t(
 function renderDownloads() {
   const list = $("dl-list"); if (!list) return;
   list.innerHTML = "";
-  const items = state && state.downloads ? state.downloads.slice().reverse() : [];
+  const items = state && state.downloads ? state.downloads.filter(function (d) { return d.state !== "done"; }).reverse() : [];
   if (!items.length) { list.appendChild(el("p", "empty", t("no_downloads"))); return; }
   items.forEach(function (d) {
     const box = el("div", "dl");
@@ -610,16 +622,46 @@ function renderDownloads() {
       const url = await modal({ title: t("new_link_t", { name: d.name || d.host }), input: "", multiline: true, hint: t("new_link_hint"), yes: t("save") });
       if (url && url.trim()) act(function () { return api("POST", "/api/downloads/" + id + "/url", { url: url.trim() }); });
     }));
-    if (d.state === "done") {
-      a.appendChild(actionBtn(t("open_folder"), function () { showTab("fs"); openFolder(d.dir); }));
-      a.appendChild(actionBtn(t("remove"), function () { act(function () { return api("DELETE", "/api/downloads/" + id); }); }));
-    } else {
+    {
       a.appendChild(actionBtn(t("cancel"), async function () {
         const ok = await modal({ title: t("confirm_cancel_t"), text: t("confirm_cancel", { name: d.name || d.host, done: fmtBytes(d.done) }),
           yes: t("yes_cancel"), no: t("keep"), danger: true });
         if (ok) act(function () { return api("DELETE", "/api/downloads/" + id); });
       }, "danger"));
     }
+    box.appendChild(a);
+    list.appendChild(box);
+  });
+}
+
+/* ---------- history ---------- */
+let historyData = [], historyShown = "";
+async function loadHistory() {
+  try { historyData = (await api("GET", "/api/history")).history; } catch (e) { return; }
+  const now = JSON.stringify(historyData);
+  if (now !== historyShown) { historyShown = now; renderHistory(); }
+}
+function startJob(path, body) { act(async function () { await api("POST", path, body); jobWatch = true; }); }
+function renderHistory() {
+  const list = $("history"); list.innerHTML = "";
+  if (!historyData.length) { list.appendChild(el("p", "empty", t("no_history"))); return; }
+  historyData.forEach(function (h) {
+    const box = el("div", "dl"), title = el("div", "name", h.name), dir = parentOf(h.path), a = el("div", "actions");
+    title.appendChild(el("span", "badge " + h.state, t("h_" + h.state)));
+    box.appendChild(title);
+    box.appendChild(el("p", "hint", (h.size > 0 ? fmtBytes(h.size) + " · " : "") + fmtDate(h.time) + " · " + dir));
+    if (h.state === "done") {
+      a.appendChild(actionBtn(t("open_folder"), function () { showTab("fs"); openFolder(dir); }));
+      a.appendChild(actionBtn(t("move"), async function () {
+        const to = await pickFolder(dir);
+        if (to && to !== dir) startJob("/api/fs/paste", { op: "move", from: [h.path], to: to });
+      }));
+      a.appendChild(actionBtn(t("delete_file"), async function () {
+        const ok = await modal({ title: t("confirm_delete_t"), text: t("confirm_delete"), items: [h.path], yes: t("yes_delete"), danger: true });
+        if (ok) startJob("/api/fs/delete", { paths: [h.path] });
+      }, "danger"));
+    }
+    a.appendChild(actionBtn(t("forget"), function () { act(function () { return api("DELETE", "/api/history/" + h.id); }); }));
     box.appendChild(a);
     list.appendChild(box);
   });
@@ -743,11 +785,11 @@ $("fs-here").onclick = function () {
 };
 $("job-cancel").onclick = function () { api("POST", "/api/fs/job/cancel").catch(function () {}); };
 
-let jobWatch = false;
+let jobWatch = false, jobShowUntil = 0;
 function renderJob() {
   const j = state && state.job;
   const box = $("job");
-  if (!j || (!jobWatch && j.state !== "running")) { box.hidden = true; return; }
+  if (!j || (!jobWatch && j.state !== "running" && Date.now() > jobShowUntil)) { box.hidden = true; return; }
   box.hidden = false;
   const name = t("job_" + j.op);
   const pct = j.total > 0 ? Math.min(100, j.done * 100 / j.total) : 0;
@@ -758,7 +800,7 @@ function renderJob() {
   $("job-cancel").hidden = j.state !== "running";
   $("job-bar").className = "bar " + (j.state === "running" ? "" : j.state === "done" ? "done" : "failed");
   $("job-bar").firstChild.style.width = (j.state === "done" ? 100 : pct) + "%";
-  if (j.state !== "running" && jobWatch) { jobWatch = false; if (tab === "fs") openFolder(fsPath); setTimeout(function () { $("job").hidden = true; }, 6000); }
+  if (j.state !== "running" && jobWatch) { jobWatch = false; jobShowUntil = Date.now() + 8000; if (tab === "fs") openFolder(fsPath); }
 }
 
 /* The folder picker for downloads: drives, then folders only */

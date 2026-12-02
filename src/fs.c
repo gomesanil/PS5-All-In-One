@@ -31,6 +31,7 @@ static const char *g_default_roots[] = {
 static char g_roots[MAX_ROOTS][FS_PATH_MAX];
 static int g_nroots = -1;
 static int (*g_busy)(const char *path);
+static void (*g_changed)(const char *from, const char *to);
 
 void fs_set_roots(const char *const *roots, int n)
 {
@@ -41,6 +42,16 @@ void fs_set_roots(const char *const *roots, int n)
 void fs_set_busy_check(int (*busy)(const char *path))
 {
     g_busy = busy;
+}
+
+void fs_set_changed(void (*changed)(const char *from, const char *to))
+{
+    g_changed = changed;
+}
+
+static void tell_changed(const char *from, const char *to)
+{
+    if (g_changed) g_changed(from, to);
 }
 
 static void ensure_roots(void)
@@ -264,6 +275,7 @@ int fs_rename(const char *path, const char *name, char *err, size_t errn)
         snprintf(err, errn, "%s", strerror(errno));
         return 0;
     }
+    tell_changed(src, dst);
     log_line("fs: renamed %s to %s", src, name);
     return 1;
 }
@@ -464,6 +476,7 @@ static void *job_main(void *arg)
         const char *src = g_job.paths[i];
         if (g_job.op == JOB_DELETE) {
             ok = remove_tree(src, 1);
+            if (ok) tell_changed(src, NULL);
             continue;
         }
         const char *base = strrchr(src, '/') + 1;
@@ -474,6 +487,7 @@ static void *job_main(void *arg)
             job_set_current(src);
             if (rename(src, dst) == 0) {
                 job_add_done(measure(dst, 0));
+                tell_changed(src, dst);
                 continue;
             }
         }
@@ -481,6 +495,7 @@ static void *job_main(void *arg)
         ok = copy_tree(src, dst, buf);
         if (ok && g_job.op == JOB_MOVE) {
             ok = remove_tree(src, 0);
+            tell_changed(src, dst);
             g_job.ncreated--;  /* the copy is now the only one: keep it */
         }
     }

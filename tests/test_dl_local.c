@@ -5,6 +5,7 @@
 
 #include "dl.h"
 #include "fs.h"
+#include "history.h"
 #include "http.h"
 #include "json.h"
 #include "log.h"
@@ -404,6 +405,61 @@ static void test_dl_cancel_deletes_temporary_files(void)
     check(!exists_in_dl("game.bin.part") && !exists_in_dl("game.bin.part.json"), "cancel: temporary files deleted");
 }
 
+static void hist_state(int id, char *state, char *path)
+{
+    jb_t b;
+    const char *p, *item;
+    state[0] = path[0] = 0;
+    jb_init(&b);
+    history_json(&b);
+    for (p = json_get(b.buf, "history"); p && (p = json_next(p, &item)) != NULL;)
+        if (json_num(item, "id", 0) == id) {
+            json_str(item, "state", state, 16);
+            json_str(item, "path", path, 600);
+        }
+    jb_free(&b);
+}
+
+static void test_history_move_delete_cancel_follow_the_file(void)
+{
+    /* arrange */
+    char state[16], path[600], err[192], want[600];
+    server(1, 0, 0, 0);
+    int id = add("/files/game.bin", 4);
+    wait_for(id, 0);
+    snprintf(path, sizeof(path), "%s/game.bin", g_dl_dir);
+    /* act + assert */
+    fs_rename(path, "renamed.bin", err, sizeof(err));
+    history_init(g_state);
+    hist_state(id, state, path);
+    snprintf(want, sizeof(want), "%s/renamed.bin", g_dl_dir);
+    check(!strcmp(state, "done") && !strcmp(path, want), "history: follows a rename and survives a restart");
+    const char *file[] = { want };
+    fs_paste(1, file, 1, g_root, err, sizeof(err));
+    sleep_ms(300);
+    hist_state(id, state, path);
+    snprintf(want, sizeof(want), "%s/renamed.bin", g_root);
+    check(!strcmp(state, "done") && !strcmp(path, want), "history: follows a move");
+    fs_delete(file, 1, err, sizeof(err));
+    sleep_ms(300);
+    hist_state(id, state, path);
+    check(!strcmp(state, "deleted"), "history: a deleted file is shown as deleted");
+    server(1, 0, 0, 4000);
+    int id2 = add("/files/game.bin", 2);
+    wait_for(id2, 1024 * 1024);
+    dl_remove(id2);
+    for (int i = 0; i < 500 && view(id2).found; i++) sleep_ms(10);
+    hist_state(id2, state, path);
+    check(!strcmp(state, "cancelled"), "history: a cancelled download is shown as cancelled");
+    server(1, 0, 0, 0);
+    int id3 = add("/files/game.bin", 4);
+    wait_for(id3, 0);
+    remove_file("game.bin");
+    hist_state(id3, state, path);
+    check(!strcmp(state, "missing"), "history: a file removed by something else is missing");
+    check(history_remove(id3) && !history_remove(id3), "history: a record is dropped once");
+}
+
 static void test_dl_add_outside_roots_refused(void)
 {
     /* arrange */
@@ -429,6 +485,8 @@ int main(void)
     log_init(logp);
     const char *roots[] = { g_root };
     fs_set_roots(roots, 1);
+    fs_set_changed(history_path_changed);
+    history_init(g_state);
     if (!start_server() || !http_init() || !dl_init(g_state)) {
         printf("test_dl_local: setup failed\n");
         return 1;
@@ -442,6 +500,7 @@ int main(void)
     test_dl_pause_restart_resume_keeps_what_was_done();
     test_dl_file_changed_on_server_starts_over();
     test_dl_cancel_deletes_temporary_files();
+    test_history_move_delete_cancel_follow_the_file();
     test_dl_add_outside_roots_refused();
     dl_stop();
 

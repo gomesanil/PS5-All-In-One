@@ -1,6 +1,7 @@
 #include "web.h"
 #include "dl.h"
 #include "fs.h"
+#include "history.h"
 #include "http.h"
 #include "json.h"
 #include "log.h"
@@ -356,6 +357,14 @@ static void handle(int fd)
         send_log(fd, query);
     } else if (!strncmp(target, "/api/downloads", 14) && (target[14] == 0 || target[14] == '/')) {
         api_downloads(fd, method, target[14] ? target + 15 : "", body);
+    } else if (!strcmp(target, "/api/history")) {
+        jb_t b;
+        jb_init(&b);
+        history_json(&b);
+        respond_json(fd, 200, &b);
+        jb_free(&b);
+    } else if (!strncmp(target, "/api/history/", 13) && !strcmp(method, "DELETE")) {
+        respond_result(fd, history_remove(atoi(target + 13)), "no such record");
     } else if (!strncmp(target, "/api/fs/", 8)) {
         api_fs(fd, method, target + 8, query, body);
     } else if (!strcmp(target, "/api/exit") && !strcmp(method, "POST")) {

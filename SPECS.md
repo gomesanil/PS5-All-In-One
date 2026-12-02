@@ -84,6 +84,7 @@ What the step 0 spike found on the console (13.60, 1 Dec):
 | `/data/ps5dm/ps5dm.txt` | Log, appended across runs. A `.txt` so it opens anywhere (asked by the maintainer). |
 | `/data/ps5dm/ps5dm.pid`, `/data/ps5dm/stop` | Single-instance control |
 | `/data/ps5dm/queue.json` | The queue: every download and where its state file is |
+| `/data/ps5dm/history.json` | Finished and cancelled downloads |
 | `/data/ps5dm/settings.json` | Default folder, default connections, speed limit |
 | `/user/app/PSDM00001/sce_sys/` | Media tab tile: `param.json` (`deeplinkUri` `http://127.0.0.1:8130/`) and `icon0.png` |
 
@@ -100,6 +101,8 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `POST /api/downloads/<id>/pause`, `/resume`, `/retry` | Change a download's state |
 | `POST /api/downloads/<id>/url` | `{url}`: a new link for a paused or failed download. It resumes only if the size (and ETag or Last-Modified, when sent) match the part file. |
 | `DELETE /api/downloads/<id>` | Cancel: stops it if running, deletes its part file and state, and removes it from the list. A finished download only leaves the list; its file stays. |
+| `GET /api/history` | The last 100 finished and cancelled downloads: name, path, size, time, state (`done`, `missing`, `deleted`, `cancelled`). Moves, renames and deletes made in the file manager are followed. |
+| `DELETE /api/history/<id>` | Drop a record; the file stays |
 | `GET /api/fs/roots` | Mounted roots with free and total space |
 | `GET /api/fs/list?path=` | Entries: name, type, size, modified time |
 | `POST /api/fs/mkdir` | `{path}` |

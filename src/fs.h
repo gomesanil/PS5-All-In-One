@@ -14,6 +14,9 @@ void fs_set_roots(const char *const *roots, int n);
  * renamed or deleted. */
 void fs_set_busy_check(int (*busy)(const char *path));
 
+/* Tells who to call when something is moved or renamed (to) or deleted (to is NULL). */
+void fs_set_changed(void (*changed)(const char *from, const char *to));
+
 /* Resolves an existing path into out. Returns 1 only if it is inside a mounted root. */
 int fs_resolve(const char *path, char *out, size_t n);
 

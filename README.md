@@ -18,6 +18,7 @@ Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/r
 - Up to 64 connections per file, 32 by default. If the server takes fewer, the download goes on with the ones it accepts.
 - Pause, resume (also after a restart of the payload), retry, and a new link for a download whose link expired.
 - Cancelling a download deletes what was downloaded.
+- A history of finished and cancelled downloads, where each file can be moved or deleted.
 - File manager on `/data`, USB drives (`/mnt/usb0` to `/mnt/usb7`) and `/mnt/ext0` and `/mnt/ext1`: browse, new folder, rename, copy, move, delete. Deleting always asks first, and the PS5 has no recycle bin.
 - English and Portuguese.
 

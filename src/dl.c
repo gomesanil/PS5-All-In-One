@@ -1,5 +1,6 @@
 #include "dl.h"
 #include "fs.h"
+#include "history.h"
 #include "http.h"
 #include "log.h"
 #include "ui_text.h"
@@ -151,6 +152,15 @@ static char *read_file(const char *path)
     return buf;
 }
 
+/* The download's line in the history */
+static void record(const dl_t *d, int done)
+{
+    char path[FS_PATH_MAX + 300], host[256];
+    host_of(d->url, host, sizeof(host));
+    part_path(d, path, sizeof(path), "");
+    history_add(d->id, d->name[0] ? d->name : host, path, d->size, done);
+}
+
 /* ---------------------------------------------------------------- saved state */
 
 /* queue.json: the list. Called with g_lock held. */
@@ -273,6 +283,7 @@ static void load_queue(void)
         if (d->state != ST_DONE && d->name[0]) load_part(d);
         d->fd = -1;
         d->used = 1;
+        if (d->state == ST_DONE) record(d, 1);  /* finished before there was a history */
         if (d->id >= g_next_id) g_next_id = d->id + 1;
         n++;
     }
@@ -572,6 +583,7 @@ static void finish_stopped(dl_t *d, int stop)
 {
     if (stop == STOP_CANCEL) {
         delete_files(d->dir, d->name);
+        record(d, 0);
         pthread_mutex_lock(&g_lock);
         d->used = 0;
         g_dirty = 1;
@@ -782,6 +794,7 @@ static void run(dl_t *d)
         unlink(json);
         pthread_mutex_lock(&g_lock);
         d->state = ST_DONE;
+        record(d, 1);
         d->speed = 0;
         d->error[0] = 0;
         g_dirty = 1;
@@ -908,9 +921,12 @@ int dl_add(const char *url, const char *dir, const char *name, int conns, int in
     dl_t *d = NULL;
     for (int i = 0; i < MAX_DL && !d; i++)
         if (!g_dl[i].used) d = &g_dl[i];
+    /* Finished ones live in the history: their entries can be reused */
+    for (int i = 0; i < MAX_DL && !d; i++)
+        if (g_dl[i].state == ST_DONE) d = &g_dl[i];
     if (!d) {
         pthread_mutex_unlock(&g_lock);
-        snprintf(err, errn, "the list is full: remove finished downloads");
+        snprintf(err, errn, "the list is full");
         return 0;
     }
     memset(d, 0, sizeof(*d));
@@ -1026,6 +1042,7 @@ int dl_remove(int id)
         snprintf(dir, sizeof(dir), "%s", d->dir);
         snprintf(name, sizeof(name), "%s", d->name);
         del = 1;
+        record(d, 0);
     }
     d->used = 0;
     g_dirty = 1;
