@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ps5dm-mock",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["tools/mock_server.py", "8130"],
+      "port": 8130
+    }
+  ]
+}

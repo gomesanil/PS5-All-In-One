@@ -6,12 +6,13 @@ VERSION   := $(shell sed -E -n 's/.*define PSDM_VERSION[[:space:]]+"([^"]+)".*/\
 BUILD_NUM := $(shell sed -E -n 's/.*define PSDM_BUILD[[:space:]]+([0-9]+).*/\1/p' src/version.h | tr -d '\r')
 ELF       := dist/PS5-Download-Manager-$(VERSION)-b$(BUILD_NUM).elf
 BUILD     := build/ps5
+GEN       := $(BUILD)/gen
 
-CFLAGS    := -std=c11 -Wall -Wextra -Wframe-larger-than=8192 -O2 -Isrc
+CFLAGS    := -std=c11 -Wall -Wextra -Wframe-larger-than=8192 -O2 -Isrc -I$(GEN)
 CFLAGS    += -DPSDM_VERSION='"$(VERSION)"' -DPSDM_BUILD=$(BUILD_NUM)
-LDLIBS    += -lSceHttp -lSceSsl -lSceNet
+LDLIBS    += -lSceHttp -lSceSsl -lSceNet -lSceSystemService -lSceAppInstUtil
 
-SRCS := src/log.c src/spike_parse.c src/spike.c
+SRCS := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/dl.c src/web.c src/launcher.c src/main.c
 
 OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(SRCS))
 HEADERS := $(wildcard src/*.h)
@@ -19,17 +20,35 @@ HEADERS := $(wildcard src/*.h)
 $(ELF): $(OBJS)
 	@mkdir -p dist
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
-	@echo "[+] Built $@"
+	@cp $@ dist/PS5-Download-Manager.elf
+	@echo "[+] Built $@ (and dist/PS5-Download-Manager.elf)"
 
-$(BUILD)/%.o: src/%.c $(HEADERS) $(BUILD)/version.stamp
+$(BUILD)/%.o: src/%.c $(HEADERS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-# The label and number are compiled in: a stamp rebuilds when they change
-$(BUILD)/version.stamp: FORCE
-	@mkdir -p $(BUILD)
+# Embedded at build time: the page, the tile's icon and the root certificates
+$(GEN)/web_index.h: web/index.html tools/embed_web.py
+	@mkdir -p $(GEN)
+	python3 tools/embed_web.py $< $@ HTML_INDEX
+$(BUILD)/web.o: $(GEN)/web_index.h
+
+$(GEN)/launcher_icon.h: assets/launcher/icon0.png tools/embed_web.py
+	@mkdir -p $(GEN)
+	python3 tools/embed_web.py $< $@ LAUNCHER_ICON
+$(BUILD)/launcher.o: $(GEN)/launcher_icon.h
+
+$(GEN)/certs_pem.h: certs/mozilla-roots.pem tools/embed_web.py
+	@mkdir -p $(GEN)
+	python3 tools/embed_web.py $< $@ CERTS_PEM
+$(BUILD)/http.o: $(GEN)/certs_pem.h
+
+# The label and number are compiled in: a stamp rebuilds what shows them when they change
+$(GEN)/version.stamp: FORCE
+	@mkdir -p $(GEN)
 	@echo '$(VERSION) $(BUILD_NUM)' | cmp -s - $@ || echo '$(VERSION) $(BUILD_NUM)' > $@
 FORCE:
+$(BUILD)/main.o $(BUILD)/web.o: $(GEN)/version.stamp
 
 clean:
 	rm -rf $(BUILD)

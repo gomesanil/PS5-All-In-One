@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Serve web/index.html with a fake PS5 Download Manager API, to work on the page without a PS5.
+
+Downloads progress by themselves; the file manager works on an in-memory tree.
+Usage: python tools/mock_server.py [port]   (default port 8130)
+"""
+import json
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+ROOT = Path(__file__).resolve().parent.parent
+PAGE = ROOT / "web" / "index.html"
+START = time.time()
+LOCK = threading.Lock()
+GB = 1024 ** 3
+
+TREE = {
+    "/data": {"dir": True},
+    "/data/ps5dm": {"dir": True},
+    "/data/games": {"dir": True},
+    "/data/games/PPSA01234-app.pkg": {"dir": False, "size": 12 * GB},
+    "/data/homebrew": {"dir": True},
+    "/data/readme.txt": {"dir": False, "size": 2048},
+    "/mnt/usb0": {"dir": True},
+    "/mnt/usb0/backup": {"dir": True},
+}
+DOWNLOADS = [
+    {"id": 1, "name": "PPSA99180.ffpkg", "host": "vik1ngf1le.online", "dir": "/data/games", "state": "running",
+     "size": int(25.69 * GB), "done": int(3.1 * GB), "speed": 0, "avg": 0, "eta": -1, "conns": 8, "active": 4,
+     "accepted": 4, "refused": 4, "ranges": True, "insecure": False, "cert_error": False, "error": ""},
+    {"id": 2, "name": "OBS-Studio-30.2.3-Windows.zip", "host": "github.com", "dir": "/data", "state": "done",
+     "size": 158525553, "done": 158525553, "speed": 0, "avg": 18_400_000, "eta": -1, "conns": 8, "active": 0,
+     "accepted": 8, "refused": 0, "ranges": True, "insecure": False, "cert_error": False, "error": ""},
+    {"id": 3, "name": "", "host": "example.org", "dir": "/data", "state": "failed", "size": -1, "done": 0, "speed": 0,
+     "avg": 0, "eta": -1, "conns": 8, "active": 0, "accepted": 0, "refused": 0, "ranges": False, "insecure": False,
+     "cert_error": True, "error": "example.org: certificate not trusted (ssl 0x8095f00a, detail 0x20)"},
+]
+JOB = None
+NEXT_ID = 4
+LOG = ["[12:00:00.000] main | PS5 Download Manager 0.1.0 (mock)"]
+
+
+def tick():
+    for d in DOWNLOADS:
+        if d["state"] == "running":
+            d["speed"] = 30 * 1024 * 1024 if d["active"] >= 4 else 9 * 1024 * 1024
+            d["done"] = min(d["size"], d["done"] + d["speed"] // 2) if d["size"] > 0 else d["done"]
+            d["avg"] = d["speed"] * 0.9
+            d["eta"] = int((d["size"] - d["done"]) / d["speed"]) if d["size"] > 0 else -1
+            if d["size"] > 0 and d["done"] >= d["size"]:
+                d["state"] = "done"
+        if d["state"] == "queued" and not any(x["state"] == "running" for x in DOWNLOADS):
+            d["state"] = "running"
+            d["size"] = d["size"] if d["size"] > 0 else 2 * GB
+            d["name"] = d["name"] or "file.bin"
+    global JOB
+    if JOB and JOB["state"] == "running":
+        JOB["done"] = min(JOB["total"], JOB["done"] + max(1, JOB["total"] // 6))
+        if JOB["done"] >= JOB["total"]:
+            JOB["state"] = "done"
+            finish_job(JOB)
+
+
+def finish_job(job):
+    for src in job["paths"]:
+        name = src.rsplit("/", 1)[1]
+        moved = {k: v for k, v in TREE.items() if k == src or k.startswith(src + "/")}
+        if job["op"] in ("copy", "move"):
+            for k, v in moved.items():
+                TREE[job["to"] + "/" + name + k[len(src):]] = dict(v)
+        if job["op"] in ("move", "delete"):
+            for k in moved:
+                TREE.pop(k, None)
+
+
+def roots():
+    return [{"path": p, "free": 410 * GB if p == "/data" else 900 * GB, "total": 825 * GB if p == "/data" else 1000 * GB}
+            for p in ("/data", "/mnt/usb0")]
+
+
+def listing(path):
+    path = path.rstrip("/") or "/"
+    if path not in TREE or not TREE[path]["dir"]:
+        return None
+    entries = []
+    for k, v in TREE.items():
+        if k != path and k.rsplit("/", 1)[0] == path:
+            entries.append({"name": k.rsplit("/", 1)[1], "dir": v["dir"], "size": v.get("size", 0), "mtime": int(START)})
+    entries.sort(key=lambda e: (not e["dir"], e["name"].lower()))
+    return {"path": path, "root": path in ("/data", "/mnt/usb0"), "entries": entries}
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype="application/json", extra=None):
+        data = body if isinstance(body, bytes) else (json.dumps(body) if not isinstance(body, str) else body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            return json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return {}
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        with LOCK:
+            tick()
+            if u.path in ("/", "/index.html"):
+                return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            if u.path == "/api/state":
+                return self.send(200, {"version": "0.1.0", "build": 1, "lang": "pt", "uptime": int(time.time() - START),
+                                       "roots_loaded": 121, "downloads": DOWNLOADS, "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
+            if u.path == "/api/log":
+                text = "\n".join(LOG) + "\n"
+                return self.send(200, text, "text/plain", {"X-Log-Offset": str(len(text))})
+            if u.path == "/api/fs/roots":
+                return self.send(200, {"roots": roots()})
+            if u.path == "/api/fs/list":
+                data = listing(q.get("path", [""])[0])
+                return self.send(200, data) if data else self.send(409, {"ok": False, "error": "folder outside the allowed drives"})
+        self.send(404, "not found", "text/plain")
+
+    def do_DELETE(self):
+        with LOCK:
+            did = int(self.path.rsplit("/", 1)[1])
+            DOWNLOADS[:] = [d for d in DOWNLOADS if d["id"] != did]
+        self.send(200, {"ok": True})
+
+    def do_POST(self):
+        global NEXT_ID, JOB
+        u = urlparse(self.path)
+        b = self.body()
+        with LOCK:
+            parts = u.path.split("/")
+            if u.path == "/api/downloads":
+                if not str(b.get("url", "")).startswith(("http://", "https://")):
+                    return self.send(400, {"ok": False, "error": "the link must start with http:// or https://"})
+                DOWNLOADS.append({"id": NEXT_ID, "name": "", "host": urlparse(b["url"]).hostname or "?", "dir": b.get("dir", "/data"),
+                                  "state": "queued", "size": -1, "done": 0, "speed": 0, "avg": 0, "eta": -1,
+                                  "conns": b.get("connections", 8), "active": 0, "accepted": 0, "refused": 0, "ranges": True,
+                                  "insecure": bool(b.get("insecure")), "cert_error": False, "error": ""})
+                NEXT_ID += 1
+                return self.send(200, {"ok": True, "id": NEXT_ID - 1})
+            if len(parts) == 5 and parts[2] == "downloads":
+                d = next((x for x in DOWNLOADS if x["id"] == int(parts[3])), None)
+                if not d:
+                    return self.send(409, {"ok": False, "error": "no such download"})
+                act = parts[4]
+                if act == "pause":
+                    d["state"], d["speed"], d["active"] = "paused", 0, 0
+                elif act in ("resume", "retry", "url"):
+                    d["state"], d["error"], d["cert_error"], d["active"] = "queued", "", False, 4
+                return self.send(200, {"ok": True})
+            if u.path == "/api/fs/mkdir":
+                p = b.get("path", "")
+                if p in TREE:
+                    return self.send(409, {"ok": False, "error": "a file or folder with that name exists"})
+                TREE[p] = {"dir": True}
+                return self.send(200, {"ok": True})
+            if u.path == "/api/fs/rename":
+                src = b["path"]
+                dst = src.rsplit("/", 1)[0] + "/" + b["name"]
+                for k in [k for k in TREE if k == src or k.startswith(src + "/")]:
+                    TREE[dst + k[len(src):]] = TREE.pop(k)
+                return self.send(200, {"ok": True})
+            if u.path in ("/api/fs/paste", "/api/fs/delete"):
+                op = b.get("op", "delete")
+                paths = b.get("from") or b.get("paths") or []
+                JOB = {"op": op, "state": "running", "count": len(paths), "total": 6 * GB if op != "delete" else 12, "done": 0,
+                       "current": paths[0].rsplit("/", 1)[1] if paths else "", "to": b.get("to", ""), "error": "", "paths": paths}
+                return self.send(200, {"ok": True})
+            if u.path == "/api/fs/job/cancel":
+                if JOB:
+                    JOB["state"] = "cancelled"
+                return self.send(200, {"ok": True})
+            if u.path == "/api/exit":
+                return self.send(200, {"ok": True})
+        self.send(404, "not found", "text/plain")
+
+
+def main():
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8130
+    print(f"mock PS5 Download Manager on http://127.0.0.1:{port}/")
+    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

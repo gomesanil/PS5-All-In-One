@@ -10,4 +10,7 @@
 #define PSDM_BUILD   1
 #endif
 
+/* Not 8095 (Dump Forge), 8105 (OmniPad), 8090 (HearBridge) nor 8120 (BlueBird) */
+#define PSDM_PORT    8130
+
 #endif /* VERSION_H */
