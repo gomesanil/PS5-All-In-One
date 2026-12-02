@@ -52,7 +52,7 @@ Shared state goes through small mutex-guarded structs. No thread holds a lock wh
 What the step 0 spike found on the console (13.60, 1 Dec):
 
 - The payload sees no CA store. `sceHttpsGetCaList` answers "not found", also after raising the process's rights and leaving its jail, and every HTTPS host fails as "unknown CA" (ssl error `0x8095f00a`, detail `0x20`).
-- So the payload carries its own roots: the Mozilla root CA bundle, embedded at build time and loaded with `sceHttpsLoadCert` at start. The log says how many roots were loaded.
+- So the payload carries its own roots: the Mozilla root CA bundle, embedded at build time and loaded with `sceHttpsLoadCert` at start, as PEM, then as DER if PEM is refused or a certificate fails with PEM loaded. The log says how many roots were loaded and in which form. The page warns when none loaded.
 - If loading the roots fails, or a host still fails verification, the page offers a per-download option to skip verification, off by default. Skipping is an SSL callback (`sceHttpsSetSslCallback`) that returns 0: the spike saw it get past verification with github.com.
 - Never call `sceHttpsDisableOption`: on the console it never returns, with any flags, and takes the process with it.
 - GitHub's responses failed with `0x80431073`, most likely "response header too large". Raise the limit with `sceHttpSetResponseHeaderMaxSize` (64 KB) on every template.
@@ -146,6 +146,7 @@ Every test ELF costs the maintainer a trip to the console, so a build covers the
    - Notifications: started, download finished, download failed.
    - Before handing it over: the gate, the engine against the local test server (no ranges, cut connections, refused extra connections, slow connections, a changed file), and the page in the browser pane with the mock server.
    - The maintainer's test: a direct Vikingfile link (25.69 GB) and a GitHub release asset, both to `/data`; speed with 1 connection against the default; then move the file and delete something in the file manager.
+   - Built on 1 Dec as `PS5-Download-Manager-b3-test-main-path.elf` (branch `feat/main-path`). Checked on the PC: the gate, and the real host build serving the page with a 300 MB download over 8 connections, pause, new link, cancel, cut, paste and delete. Waiting for the PS5.
 2. Fixes from that test, in as few builds as possible. Fill the speed table in "Tests".
 3. Polish and release: settings, README with screenshots, first release.
 

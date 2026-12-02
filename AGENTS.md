@@ -90,16 +90,17 @@ Only rules you can check by reading a diff.
 
 ## Repository map
 
-Planned layout. Update it as files land.
-
 | Path | What it is |
 |---|---|
-| `src/main.c` | Start-up, single instance, shutdown, start notification |
-| `src/dl.c` | Download queue and engine: probe, segments, workers, resume state |
-| `src/http.c` | HTTP/HTTPS client over the system libraries (`libSceHttp`, `libSceSsl`); host build uses plain sockets |
+| `src/main.c` | Start-up, single instance, shutdown, start notification. On the PC it runs from `$PS5DM_HOME` for browser checks |
+| `src/dl.c` | Download queue and engine: probe, segments, workers, split rule, refused connections, resume state |
+| `src/http.c` | HTTP/HTTPS client over `libSceHttp` with the embedded roots; host build uses plain sockets and HTTP only |
 | `src/fs.c` | File manager: roots, path checks, list, mkdir, rename, copy, move, delete, job worker |
 | `src/web.c`, `web/index.html` | Page server, HTTP API, and the single-file page (embedded at build time) |
-| `src/launcher.c` | Media tab tile |
-| `src/log.c`, `src/ui_text.c` | Log file, notifications and their texts |
+| `src/json.c` | Small JSON reader and writer for the API and the saved state |
+| `src/launcher.c` | Media tab tile (`PSDM00001`) |
+| `src/log.c`, `src/ui_text.c`, `src/util.c` | Log file, notifications and their texts, clock and threads |
+| `certs/mozilla-roots.pem` | Mozilla root certificates, embedded in the ELF |
+| `assets/launcher/icon0.png` | Tile icon, drawn by `tools/make_icon.py` |
 | `tests/` | Host tests (`make test`) |
-| `tools/` | Embedder, mock page server |
+| `tools/` | Embedder, i18n check, mock page server (`python tools/mock_server.py`), icon drawer |

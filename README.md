@@ -11,7 +11,17 @@ Status: in development. There is no release yet.
 3. Paste a link, pick a folder, press Download.
 4. Use the file manager to move the file where it belongs.
 
-Direct HTTP and HTTPS links work. Torrents, Mega and links that need a login do not.
+Direct HTTP and HTTPS links work, including file hosts whose download link you get in the browser (solve the captcha on your phone or PC, then paste the direct link). Torrents, Mega and links that need a login do not.
+
+A download can be paused, resumed after a restart of the payload, given a new link when the old one expires, or cancelled. Cancelling deletes what was downloaded.
+
+## Working on the page without a PS5
+
+```bash
+python tools/mock_server.py
+```
+
+Then open `http://127.0.0.1:8130`. The API is fake: downloads move by themselves and the files live in memory.
 
 ## Licence
 
