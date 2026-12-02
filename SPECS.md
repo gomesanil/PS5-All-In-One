@@ -5,8 +5,8 @@
 PS5 Download Manager runs as a payload on a jailbroken PS5. It downloads files from a pasted link straight to the console's storage, faster than a plain download by using several connections at once, and has a small file manager to put the files where they belong.
 
 In scope:
-- Direct HTTP and HTTPS links, with several connections per file when the server allows it.
-- A queue: pause, resume, cancel, retry. Downloads survive a payload restart and rest mode.
+- Direct HTTP and HTTPS links, with several connections per file when the server allows it. This includes file hosts whose direct link is made in the browser and carries a token, such as Vikingfile: the user solves the captcha on a PC or phone and pastes the direct link.
+- A queue: pause, resume, cancel, retry, and replace the link of a paused or failed download (host tokens expire). Downloads survive a payload restart and rest mode.
 - A file manager inside the allowed roots: browse, new folder, rename, copy, move, paste, delete.
 - A page on port 8130, also reachable from a Media tab tile, usable from a phone, a PC or the PS5 browser.
 - Page and notifications in English and Portuguese.
@@ -26,6 +26,8 @@ Many servers limit the speed of each connection. A download manager opens severa
 3. Each worker downloads its segment and writes it at its offset with `pwrite`.
 4. When a worker finishes, it takes the second half of the largest segment still running, if that half is above a minimum size (1 MiB). Fast connections end up doing more of the file, and the end of the download is not stuck on one slow connection.
 5. A failed connection retries its segment from where it stopped, with backoff. Too many failures in a row mark the download as failed.
+6. Servers that limit connections per client (file hosts do) answer the extra ones with `403`, `429` or `503`, or cut them. Then the download goes on with the connections that work, their segments taken over by the split rule, and the page and log show how many the server accepted. The download only fails when no connection works.
+7. Before starting, the free space of the target drive must hold the whole file. Files above 4 GB are normal (the Vikingfile test file is 25.69 GB).
 
 HTTP/2 multiplexes requests over one TCP connection, which brings back the per-connection limit. Every worker uses its own HTTP/1.1 connection.
 
@@ -94,6 +96,7 @@ HTTP on port 8130 (`web.c`). Bodies are JSON.
 | `GET /api/state` | Version, console language, uptime, downloads (id, name, folder, size, done, speed, connections, state, error), running file job |
 | `POST /api/downloads` | `{url, dir, name?, connections?, insecure?}`. Returns the new id. `400` when the URL is not http/https or the folder is outside the roots. |
 | `POST /api/downloads/<id>/pause`, `/resume`, `/retry` | Change a download's state |
+| `POST /api/downloads/<id>/url` | `{url}`: a new link for a paused or failed download. It resumes only if the size (and ETag or Last-Modified, when sent) match the part file. |
 | `DELETE /api/downloads/<id>` | Cancel: stops it if running, deletes its part file and state, and removes it from the list. A finished download only leaves the list; its file stays. |
 | `GET /api/fs/roots` | Mounted roots with free and total space |
 | `GET /api/fs/list?path=` | Entries: name, type, size, modified time |
@@ -130,14 +133,21 @@ GitHub releases on `jpemendonca/PS5-Download-Manager`. Asset: `PS5-Download-Mana
 
 ## Build order
 
-Each step ends in a test ELF the maintainer runs on the PS5. Remove this section once step 5 is released.
+Every test ELF costs the maintainer a trip to the console, so a build covers the whole main path, not one piece of it. Remove this section once step 3 is released.
 
 0. Spike. A throwaway ELF that, from a URL list in `/data/ps5dm/spike.txt`, tests `libSceHttp` on the console: HTTPS to GitHub, Cloudflare and a Let's Encrypt site, a `Range` request returning `206`, redirects, and the speed of 1, 4, 8 and 16 parallel connections to the same file, writing to `/data` and to a USB drive. Results go to the log. This settles the open points of "HTTP client" before the engine is written. It is not merged into `main`. Done on 1 Dec, results in "HTTP client"; the code stays on the local `feat/spike` branch.
-1. Shell: start-up, single instance, log, start notification, page server with an empty page, Media tab tile, `/api/log`, `/api/exit`.
-2. Single-connection downloads: queue, folder picker on the page (roots and list only), progress, pause, cancel, finish notification.
-3. Multi-connection: probe, segments, split rule, retries, resume across restarts and rest mode, speed in the page.
-4. File manager: mkdir, rename, copy, move, paste, delete with confirmation, jobs with progress and cancel.
-5. Polish and release: settings, Portuguese texts, README with screenshots, first release.
+1. First test build: the whole main path in one ELF.
+   - Shell: start-up, single instance, log, start notification with the address, page on 8130, Media tab tile, `/api/log`, `/api/exit`.
+   - HTTP client as "HTTP client" says: embedded roots, "skip verification" per download, 64 KB header limit, redirects followed and the final URL kept for the workers.
+   - Engine: probe, up to 16 connections (default 8), split rule, retries, connections the server refuses, resume from the state file, free space check, name from `Content-Disposition`. Pool usage and accepted connections in the log.
+   - Queue: pause, resume, cancel (deletes the temporary files), retry, replace link.
+   - Page: paste a link, pick a folder, choose connections; each download shows progress, current and average speed, time left, active connections and the error with its HTTP status. English and Portuguese, phone width, PS5 browser.
+   - File manager: roots with free space, browse, new folder, rename, copy, cut, paste, delete with confirmation, jobs with progress and cancel.
+   - Notifications: started, download finished, download failed.
+   - Before handing it over: the gate, the engine against the local test server (no ranges, cut connections, refused extra connections, slow connections, a changed file), and the page in the browser pane with the mock server.
+   - The maintainer's test: a direct Vikingfile link (25.69 GB) and a GitHub release asset, both to `/data`; speed with 1 connection against the default; then move the file and delete something in the file manager.
+2. Fixes from that test, in as few builds as possible. Fill the speed table in "Tests".
+3. Polish and release: settings, README with screenshots, first release.
 
 ## Decisions
 
