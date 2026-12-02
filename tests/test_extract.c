@@ -1,0 +1,102 @@
+/* Extracts every archive listed in <folder>/list.txt. Each line:
+ * <file> <password or -> <expected: ok, or an error code> <max free-space check ignored>
+ * A good one must give the same files as <folder>/plain. */
+
+#include "extract.h"
+#include "fs.h"
+#include "json.h"
+#include "log.h"
+#include "util.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static int g_checks, g_failures;
+
+static void check(int ok, const char *what)
+{
+    g_checks++;
+    if (!ok) {
+        g_failures++;
+        printf("FAIL: %s\n", what);
+    }
+}
+
+/* Runs one extraction and returns "ok" or its error code; *err gets the message */
+static void extract(const char *path, const char *to, const char *pw, int del, char *code, char *err)
+{
+    char state[16] = "";
+    err[0] = 0;
+    strcpy(code, "start");
+    if (!extract_start(path, to, pw, del, err, 190)) return;
+    for (int i = 0; i < 6000; i++) {
+        jb_t b;
+        jb_init(&b);
+        jb_printf(&b, "{");
+        fs_job_json(&b);
+        jb_printf(&b, "}");
+        const char *j = json_get(b.buf, "job");
+        json_str(j, "state", state, sizeof(state));
+        json_str(j, "code", code, 24);
+        json_str(j, "error", err, 190);
+        jb_free(&b);
+        if (strcmp(state, "running")) break;
+        sleep_ms(10);
+    }
+    if (!strcmp(state, "done")) strcpy(code, "ok");
+}
+
+static int run(const char *cmd)
+{
+    return system(cmd) == 0;
+}
+
+static void test_extract_list_each_archive_gives_expected(const char *dir, const char *tmp)
+{
+    char list[600], line[600], cmd[2000], path[700], out[700], code[32], err[200], what[900];
+    snprintf(list, sizeof(list), "%s/list.txt", dir);
+    FILE *f = fopen(list, "r");
+    check(f != NULL, "the list of test archives is there");
+    while (f && fgets(line, sizeof(line), f)) {
+        char file[300], pw[200], want[40], inner[100] = "";
+        if (line[0] == '#' || sscanf(line, "%299s %199s %39s %99s", file, pw, want, inner) < 3) continue;
+        /* arrange */
+        snprintf(path, sizeof(path), "%s/%s", dir, file);
+        snprintf(out, sizeof(out), "%s/out", tmp);
+        snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir '%s'", out, out);
+        run(cmd);
+        /* act */
+        extract(path, out, strcmp(pw, "-") ? pw : "", 0, code, err);
+        /* assert */
+        snprintf(what, sizeof(what), "%s password=%s: wanted %s, got %s (%s)", file, pw, want, code, err);
+        check(!strcmp(code, want), what);
+        if (!strcmp(code, "ok") && strcmp(inner, "-")) {
+            snprintf(cmd, sizeof(cmd), "diff -rq '%s/plain' \"$(dirname \"$(find '%s' -name big.bin | head -1)\")\" > /dev/null", dir, out);
+            snprintf(what, sizeof(what), "%s: files are the same", file);
+            check(run(cmd), what);
+        }
+        snprintf(cmd, sizeof(cmd), "test -z \"$(find '%s' -name '*.extracting')\"", out);
+        snprintf(what, sizeof(what), "%s: nothing half done is left", file);
+        check(run(cmd), what);
+        if (strcmp(code, "ok")) {
+            snprintf(cmd, sizeof(cmd), "test -z \"$(ls -A '%s')\"", out);
+            check(run(cmd), "a failed extraction leaves nothing");
+        }
+    }
+    if (f) fclose(f);
+}
+
+int main(int argc, char **argv)
+{
+    char tmp[] = "/tmp/ps5dm_ex_XXXXXX", dir[600];
+    if (argc < 2 || !mkdtemp(tmp) || !realpath(argv[1], dir)) return 1;
+    const char *roots[] = { dir, tmp };
+    fs_set_roots(roots, 2);
+    test_extract_list_each_archive_gives_expected(dir, tmp);
+    fs_stop();
+    printf("test_extract: %d checks, %d failures\n", g_checks, g_failures);
+    return g_failures != 0;
+}

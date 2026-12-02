@@ -2,3 +2,5 @@ build/
 dist/
 *.elf
 anotacoes/
+third_party/
+tests/archives/

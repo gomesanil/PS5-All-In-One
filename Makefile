@@ -13,13 +13,19 @@ CORE := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/hi
 
 all: ps5
 
+DEPS_CC := $(CC_HOST)
+DEPS_BUILD := $(BUILD)/deps
+include deps.mk
+ARC := src/arc.c src/arc_rar.c src/arc_7z.c src/arc_zip.c src/extract.c
+HDEPS := $(DEPS_INC) -DHAVE_CONFIG_H -D__LIBARCHIVE_BUILD
+
 ps5:
 ifndef PS5_PAYLOAD_SDK
 	$(error PS5_PAYLOAD_SDK is undefined: export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk)
 endif
 	$(MAKE) -f ps5.mk
 
-test:
+test: $(DEPS_O)
 	@mkdir -p $(GEN)
 	python3 tools/embed_web.py web/index.html $(GEN)/web_index.h HTML_INDEX
 	$(CC_HOST) $(HFLAGS) src/json.c src/http.c src/log.c tests/test_parse.c -lpthread -o $(BUILD)/test_parse
@@ -30,7 +36,10 @@ test:
 	$(CC_HOST) $(HFLAGS) $(CORE) tests/test_dl_local.c -lpthread -o $(BUILD)/test_dl_local
 	./$(BUILD)/test_dl_local > $(BUILD)/test_dl_local.out || (grep -E "FAIL|checks" $(BUILD)/test_dl_local.out; false)
 	grep checks $(BUILD)/test_dl_local.out
-	$(CC_HOST) $(HFLAGS) $(CORE) src/web.c src/launcher.c src/main.c -lpthread -o $(BUILD)/ps5dm_host
+	$(CC_HOST) $(HFLAGS) $(HDEPS) $(CORE) $(ARC) src/web.c src/launcher.c src/main.c $(DEPS_O) -lpthread -o $(BUILD)/ps5dm_host
+	$(CC_HOST) $(HFLAGS) $(HDEPS) src/util.c src/log.c src/json.c src/fs.c $(ARC) tests/test_extract.c $(DEPS_O) -lpthread -o $(BUILD)/test_extract
+	./$(BUILD)/test_extract tests/archives > $(BUILD)/test_extract.out || (grep -E "FAIL|checks" $(BUILD)/test_extract.out; false)
+	grep checks $(BUILD)/test_extract.out
 	python3 tools/check_i18n.py
 
 clean:

@@ -49,7 +49,7 @@ void fs_set_changed(void (*changed)(const char *from, const char *to))
     g_changed = changed;
 }
 
-static void tell_changed(const char *from, const char *to)
+void fs_tell_changed(const char *from, const char *to)
 {
     if (g_changed) g_changed(from, to);
 }
@@ -275,14 +275,14 @@ int fs_rename(const char *path, const char *name, char *err, size_t errn)
         snprintf(err, errn, "%s", strerror(errno));
         return 0;
     }
-    tell_changed(src, dst);
+    fs_tell_changed(src, dst);
     log_line("fs: renamed %s to %s", src, name);
     return 1;
 }
 
 /* ---------------------------------------------------------------- jobs */
 
-enum { JOB_COPY, JOB_MOVE, JOB_DELETE };
+enum { JOB_COPY, JOB_MOVE, JOB_DELETE, JOB_EXTRACT };
 enum { JS_RUNNING, JS_DONE, JS_FAILED, JS_CANCELLED };
 
 static struct {
@@ -293,7 +293,8 @@ static struct {
     char to[FS_PATH_MAX];
     long long total, done;     /* bytes for copy and move, items for delete */
     char current[256];
-    char error[192];
+    char error[192], code[24];
+    int (*fn)(void);
     volatile int cancel;
     char created[JOB_MAX][FS_PATH_MAX * 2];  /* what a copy made, removed if it is cancelled */
     int ncreated;
@@ -468,15 +469,16 @@ static void *job_main(void *arg)
     (void)arg;
     char *buf = g_job.op == JOB_DELETE ? NULL : malloc(COPY_BUF);
     int ok = 1;
+    if (g_job.op == JOB_EXTRACT) ok = g_job.fn();
     if (g_job.op != JOB_DELETE && !buf) {
         job_fail("out of memory%s%s", "", "");
         ok = 0;
     }
-    for (int i = 0; ok && i < g_job.n && !g_job.cancel; i++) {
+    for (int i = 0; ok && g_job.op != JOB_EXTRACT && i < g_job.n && !g_job.cancel; i++) {
         const char *src = g_job.paths[i];
         if (g_job.op == JOB_DELETE) {
             ok = remove_tree(src, 1);
-            if (ok) tell_changed(src, NULL);
+            if (ok) fs_tell_changed(src, NULL);
             continue;
         }
         const char *base = strrchr(src, '/') + 1;
@@ -487,7 +489,7 @@ static void *job_main(void *arg)
             job_set_current(src);
             if (rename(src, dst) == 0) {
                 job_add_done(measure(dst, 0));
-                tell_changed(src, dst);
+                fs_tell_changed(src, dst);
                 continue;
             }
         }
@@ -495,18 +497,18 @@ static void *job_main(void *arg)
         ok = copy_tree(src, dst, buf);
         if (ok && g_job.op == JOB_MOVE) {
             ok = remove_tree(src, 0);
-            tell_changed(src, dst);
+            fs_tell_changed(src, dst);
             g_job.ncreated--;  /* the copy is now the only one: keep it */
         }
     }
-    if (g_job.cancel && g_job.op != JOB_DELETE)
+    if (g_job.cancel && g_job.op != JOB_DELETE && g_job.op != JOB_EXTRACT)
         for (int i = 0; i < g_job.ncreated; i++) remove_tree(g_job.created[i], 0);
     free(buf);
     pthread_mutex_lock(&g_job.lock);
     g_job.state = g_job.cancel ? JS_CANCELLED : ok && !g_job.error[0] ? JS_DONE : JS_FAILED;
     g_job.current[0] = 0;
     pthread_mutex_unlock(&g_job.lock);
-    static const char *names[] = { "copy", "move", "delete" }, *states[] = { "", "done", "failed", "cancelled" };
+    static const char *names[] = { "copy", "move", "delete", "extraction" }, *states[] = { "", "done", "failed", "cancelled" };
     log_line("fs: %s of %d item(s) %s%s%s", names[g_job.op], g_job.n, states[g_job.state], g_job.error[0] ? ": " : "",
              g_job.error);
     return NULL;
@@ -566,7 +568,7 @@ static int job_start(int op, const char *const *paths, int n, const char *to, ch
     snprintf(g_job.to, sizeof(g_job.to), "%s", dir);
     g_job.done = 0;
     g_job.total = 0;
-    g_job.current[0] = g_job.error[0] = 0;
+    g_job.current[0] = g_job.error[0] = g_job.code[0] = 0;
     g_job.cancel = 0;
     g_job.ncreated = 0;
     pthread_mutex_unlock(&g_job.lock);
@@ -582,6 +584,101 @@ static int job_start(int op, const char *const *paths, int n, const char *to, ch
     log_line("fs: %s of %d item(s)%s%s started", op == JOB_COPY ? "copy" : op == JOB_MOVE ? "move" : "delete", n,
              op == JOB_DELETE ? "" : " to ", op == JOB_DELETE ? "" : dir);
     return 1;
+}
+
+int fs_job_begin(const char *path, const char *to, char *err, size_t errn)
+{
+    pthread_mutex_lock(&g_job.lock);
+    int running = g_job.present && g_job.state == JS_RUNNING;
+    pthread_mutex_unlock(&g_job.lock);
+    if (running) {
+        snprintf(err, errn, "another file operation is running");
+        return 0;
+    }
+    if (g_job.has_thread) pthread_join(g_job.thread, NULL);
+    g_job.has_thread = 0;
+    pthread_mutex_lock(&g_job.lock);
+    g_job.present = 1;
+    g_job.state = JS_RUNNING;
+    g_job.op = JOB_EXTRACT;
+    g_job.n = 1;
+    snprintf(g_job.paths[0], FS_PATH_MAX, "%s", path);
+    snprintf(g_job.to, sizeof(g_job.to), "%s", to);
+    g_job.done = g_job.total = 0;
+    g_job.current[0] = g_job.error[0] = g_job.code[0] = 0;
+    g_job.cancel = g_job.ncreated = 0;
+    pthread_mutex_unlock(&g_job.lock);
+    return 1;
+}
+
+int fs_job_launch(int (*fn)(void), char *err, size_t errn)
+{
+    g_job.fn = fn;
+    if (!thread_start(&g_job.thread, job_main, NULL, "file job")) {
+        g_job.state = JS_FAILED;
+        snprintf(err, errn, "could not start the job");
+        return 0;
+    }
+    g_job.has_thread = 1;
+    return 1;
+}
+
+void fs_job_total(long long total)
+{
+    pthread_mutex_lock(&g_job.lock);
+    g_job.total = total;
+    pthread_mutex_unlock(&g_job.lock);
+}
+
+void fs_job_add(long long n)
+{
+    job_add_done(n);
+}
+
+void fs_job_current(const char *path)
+{
+    job_set_current(path);
+}
+
+int fs_job_cancelled(void)
+{
+    return g_job.cancel;
+}
+
+void fs_job_error(const char *code, const char *msg)
+{
+    pthread_mutex_lock(&g_job.lock);
+    if (!g_job.error[0]) {
+        snprintf(g_job.error, sizeof(g_job.error), "%s", msg);
+        snprintf(g_job.code, sizeof(g_job.code), "%s", code);
+    }
+    pthread_mutex_unlock(&g_job.lock);
+}
+
+int fs_path_busy(const char *path)
+{
+    return busy(path);
+}
+
+int fs_is_fat32(const char *path)
+{
+#ifdef __PROSPERO__
+    struct statfs sf;
+    return statfs(path, &sf) == 0 && strstr(sf.f_fstypename, "msdos") != NULL;
+#else
+    (void)path;
+    return 0;
+#endif
+}
+
+void fs_free_name(const char *dir, const char *base, char *out, size_t n)
+{
+    free_target(dir, base, out, n);
+}
+
+void fs_remove_tree(const char *path)
+{
+    remove_tree(path, 0);
 }
 
 int fs_paste(int move, const char *const *paths, int n, const char *to, char *err, size_t errn)
@@ -601,7 +698,7 @@ void fs_job_cancel(void)
 
 void fs_job_json(jb_t *b)
 {
-    static const char *ops[] = { "copy", "move", "delete" }, *states[] = { "running", "done", "failed", "cancelled" };
+    static const char *ops[] = { "copy", "move", "delete", "extract" }, *states[] = { "running", "done", "failed", "cancelled" };
     pthread_mutex_lock(&g_job.lock);
     if (!g_job.present) {
         jb_printf(b, "\"job\":null");
@@ -611,7 +708,9 @@ void fs_job_json(jb_t *b)
         jb_str(b, g_job.current);
         jb_printf(b, ",\"to\":");
         jb_str(b, g_job.to);
-        jb_printf(b, ",\"error\":");
+        jb_printf(b, ",\"path\":");
+        jb_str(b, g_job.n ? g_job.paths[0] : "");
+        jb_printf(b, ",\"code\":\"%s\",\"error\":", g_job.code);
         jb_str(b, g_job.error);
         jb_printf(b, "}");
     }

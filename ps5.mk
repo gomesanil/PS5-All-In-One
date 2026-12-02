@@ -2,6 +2,11 @@
 
 include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 
+DEPS_CC := $(CC)
+DEPS_BUILD := build/ps5/deps
+all:
+include deps.mk
+
 VERSION   := $(shell sed -E -n 's/.*define PSDM_VERSION[[:space:]]+"([^"]+)".*/\1/p' src/version.h | tr -d '\r')
 BUILD_NUM := $(shell sed -E -n 's/.*define PSDM_BUILD[[:space:]]+([0-9]+).*/\1/p' src/version.h | tr -d '\r')
 ELF       := dist/PS5-Download-Manager-$(VERSION)-b$(BUILD_NUM).elf
@@ -10,14 +15,17 @@ GEN       := $(BUILD)/gen
 
 CFLAGS    := -std=c11 -Wall -Wextra -Wframe-larger-than=8192 -O2 -Isrc -I$(GEN)
 CFLAGS    += -DPSDM_VERSION='"$(VERSION)"' -DPSDM_BUILD=$(BUILD_NUM)
+CFLAGS    += $(DEPS_INC) -DHAVE_CONFIG_H -D__LIBARCHIVE_BUILD
 LDLIBS    += -lSceHttp -lSceSsl -lSceNet -lSceSystemService -lSceAppInstUtil
 
-SRCS := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/history.c src/dl.c src/web.c src/launcher.c src/main.c
+SRCS := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/history.c src/dl.c src/arc.c src/arc_rar.c src/arc_7z.c src/arc_zip.c src/extract.c src/web.c src/launcher.c src/main.c
 
 OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(SRCS))
 HEADERS := $(wildcard src/*.h)
 
-$(ELF): $(OBJS)
+all: $(ELF)
+
+$(ELF): $(OBJS) $(DEPS_O)
 	@mkdir -p dist
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 	@cp $@ dist/PS5-Download-Manager.elf

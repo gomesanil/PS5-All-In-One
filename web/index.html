@@ -32,7 +32,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 12px 16px 40px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; box-shadow: var(--shadow); }
 h2 { font-size: 1.05em; margin: 0 0 12px; }
 label { display: block; font-weight: 600; font-size: .9em; margin: 10px 0 4px; }
-input[type=text], select, textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+input[type=text], input[type=password], select, textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
   padding: 10px 12px; }
 textarea { min-height: 70px; resize: vertical; word-break: break-all; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -44,6 +44,8 @@ textarea { min-height: 70px; resize: vertical; word-break: break-all; }
 .btn.danger { color: var(--bad); }
 .btn.small { padding: 6px 10px; font-size: .88em; }
 .btn:focus, nav button:focus, input:focus, select:focus, textarea:focus { outline: 3px solid #ffc43d; outline-offset: 1px; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; margin-top: 12px; }
+.check input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
 .hint { color: var(--mute); font-size: .85em; margin: 4px 0 0; }
 .msg { margin: 10px 0 0; font-size: .9em; }
 .msg.bad, .err { color: var(--bad); } .msg.ok { color: var(--ok); }
@@ -162,6 +164,7 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
         <button class="btn small" id="fs-cut" data-t="cut"></button>
         <button class="btn small" id="fs-paste"></button>
         <button class="btn small danger" id="fs-delete" data-t="delete"></button>
+        <button class="btn small" id="fs-extract" data-t="extract"></button>
         <button class="btn small" id="fs-all" data-t="select_all"></button>
         <button class="btn small" id="fs-refresh" data-t="refresh"></button>
         <button class="btn small" id="fs-here" data-t="download_here"></button>
@@ -197,7 +200,7 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
 const I18N = {
   en: {
     tab_downloads: "Downloads", tab_files: "Files", tab_log: "Log",
-    new_download: "New download", link: "Direct download link", link_hint: "Paste the link here (https://...)",
+    new_download: "New download", link: "Direct download links", link_hint: "Paste the link here (https://...). Several links: one per line.",
     folder: "Save to", choose: "Choose", connections: "Connections",
     download: "Download", downloads: "Downloads", no_downloads: "No downloads yet. Paste a link above.",
     need_url: "Paste a link first.", need_folder: "Choose a folder first.", added: "Added to the list.",
@@ -229,11 +232,15 @@ const I18N = {
     history: "Download history", no_history: "Finished and cancelled downloads show up here.",
     h_done: "on the PS5", h_missing: "not found", h_deleted: "deleted", h_cancelled: "cancelled",
     move: "Move", delete_file: "Delete file", forget: "Remove from history",
+    extract: "Extract", extract_t: "Extract \"{name}\"", extract_to: "It opens into a new folder inside the folder chosen below.",
+    delete_after: "Delete the archive when everything was extracted and checked", password_t: "Password of \"{name}\"",
+    password_hint: "It is only used for this extraction. It is not saved.", wrong_password: "Wrong password. Try again.",
+    not_archive: "Select one zip, rar or 7z file.", job_extract: "Extracting", added_n: "{n} downloads added.", bad_link: "Link {n}: {error}",
     lang_name: "English",
   },
   pt: {
     tab_downloads: "Downloads", tab_files: "Arquivos", tab_log: "Log",
-    new_download: "Novo download", link: "Link direto do download", link_hint: "Cole o link aqui (https://...)",
+    new_download: "Novo download", link: "Links diretos de download", link_hint: "Cole o link aqui (https://...). Vários links: um por linha.",
     folder: "Salvar em", choose: "Escolher", connections: "Conexões",
     download: "Baixar", downloads: "Downloads", no_downloads: "Nenhum download ainda. Cole um link acima.",
     need_url: "Cole um link primeiro.", need_folder: "Escolha uma pasta primeiro.", added: "Adicionado à lista.",
@@ -265,6 +272,10 @@ const I18N = {
     history: "Histórico de downloads", no_history: "Downloads concluídos e cancelados aparecem aqui.",
     h_done: "no PS5", h_missing: "não encontrado", h_deleted: "excluído", h_cancelled: "cancelado",
     move: "Mover", delete_file: "Excluir arquivo", forget: "Tirar do histórico",
+    extract: "Extrair", extract_t: "Extrair \"{name}\"", extract_to: "Abre numa pasta nova, dentro da pasta escolhida abaixo.",
+    delete_after: "Apagar o compactado quando tudo for extraído e conferido", password_t: "Senha de \"{name}\"",
+    password_hint: "É usada só nesta extração. Não fica salva.", wrong_password: "Senha errada. Tente de novo.",
+    not_archive: "Selecione um arquivo zip, rar ou 7z.", job_extract: "Extraindo", added_n: "{n} downloads adicionados.", bad_link: "Link {n}: {error}",
     lang_name: "Português",
   },
 };
@@ -502,7 +513,7 @@ function modal(opts) {
     let input = null;
     if (opts.input !== undefined) {
       input = opts.multiline ? el("textarea") : el("input");
-      if (!opts.multiline) input.type = "text";
+      if (!opts.multiline) input.type = opts.password ? "password" : "text";
       input.value = opts.input; input.spellcheck = false;
       body.appendChild(input);
       if (opts.hint) body.appendChild(el("p", "hint", opts.hint));
@@ -566,9 +577,15 @@ $("start").onclick = async function () {
   if (!dlFolder) { addMsg(t("need_folder"), true); return; }
   $("start").disabled = true;
   try {
-    await api("POST", "/api/downloads", { url: url, dir: dlFolder, connections: parseInt($("conns").value, 10) });
-    $("url").value = "";
-    addMsg(t("added"), false);
+    const links = url.split(/\s+/), left = [];
+    let error = "";
+    for (let i = 0; i < links.length; i++) {
+      try { await api("POST", "/api/downloads", { url: links[i], dir: dlFolder, connections: parseInt($("conns").value, 10) }); }
+      catch (e) { left.push(links[i]); error = links.length > 1 ? t("bad_link", { n: i + 1, error: e.message }) : e.message; }
+    }
+    $("url").value = left.join("\n");
+    if (error) throw new Error(error);
+    addMsg(links.length > 1 ? t("added_n", { n: links.length }) : t("added"), false);
     setTimeout(function () { addMsg(""); }, 3000);
     poll();
   } catch (e) { addMsg(e.message, true); }
@@ -652,6 +669,7 @@ function renderHistory() {
     box.appendChild(el("p", "hint", (h.size > 0 ? fmtBytes(h.size) + " · " : "") + fmtDate(h.time) + " · " + dir));
     if (h.state === "done") {
       a.appendChild(actionBtn(t("open_folder"), function () { showTab("fs"); openFolder(dir); }));
+      if (firstPart(h.name)) a.appendChild(actionBtn(t("extract"), function () { extractFile(h.path); }, "primary"));
       a.appendChild(actionBtn(t("move"), async function () {
         const to = await pickFolder(dir);
         if (to && to !== dir) startJob("/api/fs/paste", { op: "move", from: [h.path], to: to });
@@ -665,6 +683,32 @@ function renderHistory() {
     box.appendChild(a);
     list.appendChild(box);
   });
+}
+
+/* ---------- extraction ---------- */
+const ARCHIVE = /\.(zip|rar|7z|(zip|7z|rar)\.\d{3}|[rsz]\d\d)$/i;
+/* Only the first part offers the button in the history */
+function firstPart(name) { return ARCHIVE.test(name) && !/\.(part0*([2-9]|[1-9]\d+)\.rar|\w+\.0*([2-9]|[1-9]\d+)|[rsz]\d\d)$/i.test(name); }
+let extracting = null;
+async function extractFile(path) {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const del = el("label", "check"), box = el("input");
+  box.type = "checkbox"; del.appendChild(box); del.appendChild(el("span", "", t("delete_after")));
+  const to = await pickFolder(parentOf(path), { title: t("extract_t", { name: name }), text: t("extract_to"), extra: del, yes: t("extract") });
+  if (to) sendExtract({ path: path, to: to, delete: box.checked });
+}
+async function sendExtract(req, password) {
+  try {
+    await api("POST", "/api/fs/extract", { path: req.path, to: req.to, delete: req.delete, password: password || "" });
+    extracting = req; jobWatch = true; poll();
+  } catch (e) { modal({ title: t("job_failed", { error: e.message }), no: null }); }
+}
+/* An extraction that stopped for its password asks for it and goes again */
+async function askPassword(j) {
+  const req = extracting; extracting = null;
+  const pw = await modal({ title: t("password_t", { name: req.path.slice(req.path.lastIndexOf("/") + 1) }), input: "", password: true,
+    text: j.code === "wrong_password" ? t("wrong_password") : "", hint: t("password_hint"), yes: t("extract") });
+  if (pw) sendExtract(req, pw);
 }
 
 /* ---------- files ---------- */
@@ -778,6 +822,11 @@ $("fs-delete").onclick = async function () {
   if (!ok) return;
   try { await api("POST", "/api/fs/delete", { paths: sel }); jobWatch = true; poll(); } catch (e) { fsMsg(e.message, true); }
 };
+$("fs-extract").onclick = function () {
+  const sel = selectedPaths();
+  if (sel.length !== 1 || !ARCHIVE.test(sel[0])) { fsMsg(t("not_archive"), true); return; }
+  extractFile(sel[0]);
+};
 $("fs-here").onclick = function () {
   if (!fsPath) return;
   dlFolder = fsPath; store("ps5dm.folder", fsPath); showFolder();
@@ -800,11 +849,16 @@ function renderJob() {
   $("job-cancel").hidden = j.state !== "running";
   $("job-bar").className = "bar " + (j.state === "running" ? "" : j.state === "done" ? "done" : "failed");
   $("job-bar").firstChild.style.width = (j.state === "done" ? 100 : pct) + "%";
+  if (j.state !== "running" && extracting && j.op === "extract") {
+    if (j.code === "need_password" || j.code === "wrong_password") { jobWatch = false; jobShowUntil = 0; box.hidden = true; askPassword(j); return; }
+    extracting = null;
+  }
   if (j.state !== "running" && jobWatch) { jobWatch = false; jobShowUntil = Date.now() + 8000; if (tab === "fs") openFolder(fsPath); }
 }
 
 /* The folder picker for downloads: drives, then folders only */
-async function pickFolder(start) {
+async function pickFolder(start, opts) {
+  opts = opts || {};
   await loadRoots();
   let cur = start && roots.some(function (r) { return start === r.path || start.indexOf(r.path + "/") === 0; }) ? start : (roots[0] && roots[0].path);
   const node = el("div");
@@ -835,7 +889,8 @@ async function pickFolder(start) {
     try { await api("POST", "/api/fs/mkdir", { path: joinPath(cur, name.trim()) }); go(joinPath(cur, name.trim())); } catch (e) { pathBox.textContent = e.message; }
   };
   if (cur) go(cur); else renderRoots(rootsBox, go, cur);
-  const ok = await modal({ title: t("pick_title"), node: node, yes: t("pick_this") });
+  if (opts.extra) node.appendChild(opts.extra);
+  const ok = await modal({ title: opts.title || t("pick_title"), text: opts.text, node: node, yes: opts.yes || t("pick_this") });
   return ok && data ? cur : null;
 }
 

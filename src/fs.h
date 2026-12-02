@@ -60,6 +60,34 @@ void fs_job_cancel(void);
 /* "job":{...} or "job":null, for /api/state. */
 void fs_job_json(jb_t *b);
 
+/* ---- for the extraction job (extract.c) ---- */
+
+/* Reserves the job for an extraction of path into to. Returns 0 with err set when one is running. */
+int fs_job_begin(const char *path, const char *to, char *err, size_t errn);
+/* Runs fn as the reserved job; it returns 1 on success. */
+int fs_job_launch(int (*fn)(void), char *err, size_t errn);
+/* From the job: its total, what was done, what it is on, whether to stop, and why it failed. */
+void fs_job_total(long long total);
+void fs_job_add(long long n);
+void fs_job_current(const char *path);
+int fs_job_cancelled(void);
+void fs_job_error(const char *code, const char *msg);
+
+/* 1 when a download is writing path. */
+int fs_path_busy(const char *path);
+
+/* 1 when path is on a FAT32 drive. */
+int fs_is_fat32(const char *path);
+
+/* A name for base that is free in dir. */
+void fs_free_name(const char *dir, const char *base, char *out, size_t n);
+
+/* Deletes a folder and what is inside. */
+void fs_remove_tree(const char *path);
+
+/* Tells that path was moved or deleted (to is NULL). */
+void fs_tell_changed(const char *from, const char *to);
+
 /* Waits for a running job to stop (cancelling it). */
 void fs_stop(void);
 

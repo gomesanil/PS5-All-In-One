@@ -1,5 +1,6 @@
 #include "web.h"
 #include "dl.h"
+#include "extract.h"
 #include "fs.h"
 #include "history.h"
 #include "http.h"
@@ -263,6 +264,13 @@ static void api_fs(int fd, const char *method, const char *rest, const char *que
         int ok = fs_delete((const char *const *)list, n, err, sizeof(err));
         free_list(list, n);
         respond_result(fd, ok, err);
+    } else if (!strcmp(rest, "extract")) {
+        char pw[256] = "";
+        json_str(body, "password", pw, sizeof(pw));
+        int ok = json_str(body, "path", path, sizeof(path)) && json_str(body, "to", to, sizeof(to)) &&
+                 extract_start(path, to, pw, json_bool(body, "delete", 0), err, sizeof(err));
+        memset(pw, 0, sizeof(pw));
+        respond_result(fd, ok, err[0] ? err : "path and to are required");
     } else if (!strcmp(rest, "job/cancel")) {
         fs_job_cancel();
         respond_result(fd, 1, NULL);

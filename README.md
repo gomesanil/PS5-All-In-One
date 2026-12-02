@@ -19,6 +19,7 @@ Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/r
 - Pause, resume (also after a restart of the payload), retry, and a new link for a download whose link expired.
 - Cancelling a download deletes what was downloaded.
 - A history of finished and cancelled downloads, where each file can be moved or deleted.
+- Extracts zip, rar and 7z on the console, with a password and in parts, after checking that everything fits. Solid archives in the old RAR4 format are not supported.
 - File manager on `/data`, USB drives (`/mnt/usb0` to `/mnt/usb7`) and `/mnt/ext0` and `/mnt/ext1`: browse, new folder, rename, copy, move, delete. Deleting always asks first, and the PS5 has no recycle bin.
 - English and Portuguese.
 
@@ -32,7 +33,7 @@ Direct HTTP and HTTPS links work, including file hosts whose download link you g
 
 ## Building
 
-In WSL or Linux, with the [PS5 payload SDK](https://github.com/ps5-payload-dev/sdk) in `/opt/ps5-payload-sdk`:
+Get the extraction libraries once with `bash tools/get-deps.sh`. Then, in WSL or Linux, with the [PS5 payload SDK](https://github.com/ps5-payload-dev/sdk) in `/opt/ps5-payload-sdk`:
 
 ```bash
 make test

@@ -35,7 +35,8 @@ Code that was written is not a path that was walked. Only the maintainer's test 
 
 ## Quality gate
 
-Run it in WSL Ubuntu, with the PS5 payload SDK in `/opt/ps5-payload-sdk`:
+Run it in WSL Ubuntu, with the PS5 payload SDK in `/opt/ps5-payload-sdk`. Once per checkout: `bash tools/get-deps.sh`, and `python tools/make_test_archives.py` on Windows with WinRAR and 7-Zip installed.
+
 
 ```bash
 make test
@@ -98,6 +99,8 @@ Only rules you can check by reading a diff.
 | `src/fs.c` | File manager: roots, path checks, list, mkdir, rename, copy, move, delete, job worker |
 | `src/web.c`, `web/index.html` | Page server, HTTP API, and the single-file page (embedded at build time) |
 | `src/history.c` | Finished and cancelled downloads, and where each file is now |
+| `src/arc*.c`, `src/extract.c` | Archives: parts and decryption as one plain file, and the extraction job over libarchive |
+| `deps.mk`, `src/deps/`, `tools/get-deps.sh` | The extraction libraries: how they are fetched and built |
 | `src/json.c` | Small JSON reader and writer for the API and the saved state |
 | `src/launcher.c` | Media tab tile (`PSDM00001`) |
 | `src/log.c`, `src/ui_text.c`, `src/util.c` | Log file, notifications and their texts, clock and threads |

@@ -19,3 +19,15 @@ cat /usr/share/ca-certificates/mozilla/*.crt > certs/mozilla-roots.pem
 ```
 
 The certificate data is under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/).
+
+## Extraction libraries
+
+Fetched by `tools/get-deps.sh` with fixed versions and checksums, and linked into the ELF:
+
+| Library | Version | Licence |
+|---|---|---|
+| [libarchive](https://github.com/libarchive/libarchive) | 3.8.11, with the two changes in `tools/patch_libarchive.py` | BSD 2-clause |
+| [mbedTLS](https://github.com/Mbed-TLS/mbedtls) | 3.6.8 | Apache-2.0 or GPL-2.0-or-later |
+| [zlib](https://github.com/madler/zlib) | 1.3.2 | zlib |
+| [liblzma (XZ Utils)](https://github.com/tukaani-project/xz) | 5.8.4 | 0BSD |
+| [zstd](https://github.com/facebook/zstd) | 1.5.7 | BSD 3-clause |

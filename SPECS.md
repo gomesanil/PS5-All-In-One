@@ -8,13 +8,13 @@ In scope:
 - Direct HTTP and HTTPS links, with several connections per file when the server allows it. This includes file hosts whose direct link is made in the browser and carries a token: the user solves the captcha on a PC or phone and pastes the direct link.
 - A queue: pause, resume, cancel, retry, and replace the link of a paused or failed download (host tokens expire). Downloads survive a payload restart and rest mode.
 - A file manager inside the allowed roots: browse, new folder, rename, copy, move, paste, delete.
+- Extraction of zip, rar (4 and 5) and 7z archives, with a password and in parts.
 - A page on port 8130, also reachable from a Media tab tile, usable from a phone, a PC or the PS5 browser.
 - Page and notifications in English and Portuguese.
 
 Out of scope:
 - Torrents, Mega, and links that need a login or the browser's cookies.
 - Installing PKGs, saves, payload loading, or anything else ProsperoMgr does beyond files.
-- Archive extraction (zip, rar).
 - Uploading files from the PC to the console.
 
 ## Why it is faster
@@ -77,6 +77,14 @@ What the step 0 spike found on the console (13.60, 1 Dec):
 - Delete is recursive and runs as a job. The page asks for confirmation every time, naming what will be deleted.
 - A folder with a download in progress cannot be moved or deleted.
 
+### Extraction
+
+- `arc_*.c` reads an archive's headers over all its parts and presents one plain file: parts joined, headers and data decrypted, 7z steps and zip split places rewritten. libarchive then reads it like any whole archive without a password. Nothing is joined or decrypted on disk.
+- Before it starts: every part present and not being downloaded, the unpacked size plus 256 MB free, no file over 4 GB on FAT32. The free space is checked again every 256 MB.
+- It writes into `<name>.extracting` and renames it to `<name>` at the end. A failure or a cancel deletes only that folder. The archive is deleted only when asked, after everything was extracted and its checksums matched.
+- Names that leave the folder are refused, and links inside archives are left out. Passwords are never logged or saved.
+- Not supported: solid RAR4, RAR before 2.9 encryption, RAR5 dictionaries above 1 GB, file references (`-oi`), bzip2 and Deflate64 entries.
+
 ## Data on the console
 
 | Path on the PS5 | What |
@@ -109,6 +117,7 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `POST /api/fs/rename` | `{path, name}` |
 | `POST /api/fs/paste` | `{op: "copy"|"move", from: [paths], to}`. Starts a job. |
 | `POST /api/fs/delete` | `{paths}`. Starts a job. |
+| `POST /api/fs/extract` | `{path, to, password?, delete?}`. Starts a job; `path` may be any part. The job's `code` says why it failed: `need_password`, `wrong_password`, `missing` (a part), `space`, `damaged`, `unsupported`, `unsafe`, `busy`, `write`. |
 | `POST /api/fs/job/cancel` | Cancel the running job |
 | `GET /api/settings`, `POST /api/settings` | Default folder, connections, speed limit |
 | `GET /api/log[?since=N]` | Up to 32 KB of the log. `X-Log-Offset` says where the next read starts. |
@@ -161,6 +170,8 @@ Every test ELF costs the maintainer a trip to the console, so a build covers the
 3. Polish and release: settings, README with screenshots, first release.
 
 ## Decisions
+
+- **2026-12-02: libarchive, mbedTLS, zlib, liblzma and zstd for extraction** (maintainer). libarchive does not open rar and 7z with a password, so that part is ours, with no UnRAR code: its licence does not combine with the GPL.
 
 - **2026-12-01: reuse the OmniPad and BlueBird shell, licence GPL-3.0.** Log, notifications, page server, tile and build come from those projects, which are GPL-3.0, so this project is too.
 - **2026-12-01: ProsperoMgr is a reference only.** Its behaviour guides the file manager; none of its code is copied.
