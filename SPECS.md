@@ -52,6 +52,7 @@ To confirm in step 0 of the build order: that `libSceHttp` sends a `Range` heade
 ### Files on disk
 
 - A download writes to `<name>.part` in the chosen folder, next to `<name>.part.json`, its state: URL, size, ETag or Last-Modified, and the done ranges. On success the part file is renamed to `<name>` and the state is removed.
+- Cancelling a download undoes it: the workers stop, `<name>.part` and `<name>.part.json` are deleted, and the download leaves the queue. Nothing of it is left on disk. Pause is the way to stop and keep what was downloaded.
 - On resume, the server must answer with the same size and validator. If it changed, the download restarts from zero and the log says why.
 - A name that exists gets ` (1)`, ` (2)` before the extension.
 - The file name comes from `Content-Disposition`, then the last path segment of the final URL, then `download`. Characters exFAT refuses are replaced.
@@ -86,7 +87,7 @@ HTTP on port 8130 (`web.c`). Bodies are JSON.
 | `GET /api/state` | Version, console language, uptime, downloads (id, name, folder, size, done, speed, connections, state, error), running file job |
 | `POST /api/downloads` | `{url, dir, name?, connections?, insecure?}`. Returns the new id. `400` when the URL is not http/https or the folder is outside the roots. |
 | `POST /api/downloads/<id>/pause`, `/resume`, `/retry` | Change a download's state |
-| `DELETE /api/downloads/<id>[?file=1]` | Remove from the list; `file=1` also deletes the part file |
+| `DELETE /api/downloads/<id>` | Cancel: stops it if running, deletes its part file and state, and removes it from the list. A finished download only leaves the list; its file stays. |
 | `GET /api/fs/roots` | Mounted roots with free and total space |
 | `GET /api/fs/list?path=` | Entries: name, type, size, modified time |
 | `POST /api/fs/mkdir` | `{path}` |
@@ -137,3 +138,4 @@ Each step ends in a test ELF the maintainer runs on the PS5. Remove this section
 - **2026-12-01: ProsperoMgr is a reference only.** Its behaviour guides the file manager; none of its code is copied.
 - **2026-12-01: HTTPS through the system libraries.** The PS5 already ships `libSceHttp` and `libSceSsl`, and the payload SDK has a sample that uses them, so no TLS library is vendored. To be confirmed by the step 0 spike.
 - **2026-12-01: one HTTP/1.1 connection per worker,** never HTTP/2, so each segment gets its own TCP connection.
+- **2026-12-01: cancel always deletes the temporary files** (asked by the maintainer). A cancelled download leaves nothing behind; there is no "cancel but keep the part file" option.
