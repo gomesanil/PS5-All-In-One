@@ -1,0 +1,26 @@
+#ifndef SETTINGS_H
+#define SETTINGS_H
+
+#include "json.h"
+
+#include <stddef.h>
+
+/* Loads state_dir/settings.json. */
+void settings_init(const char *state_dir);
+
+/* The speed limit of all downloads together, in bytes a second; 0 for none. */
+long long settings_limit(void);
+
+/* Changes and saves it. */
+void settings_set_limit(long long bytes);
+
+/* Adds a folder to the favourites, or takes it out. Returns 0 with err set. */
+int settings_favorite(const char *path, int on, char *err, size_t errn);
+
+/* A folder was moved to `to`, or deleted when to is NULL: the favourites inside it follow. */
+void settings_path_changed(const char *from, const char *to);
+
+/* "settings":{"limit","favorites":[...]} for /api/state. */
+void settings_json(jb_t *b);
+
+#endif /* SETTINGS_H */

@@ -572,7 +572,7 @@ int extract_start(const char *path, const char *to, const char *password, int su
         snprintf(err, errn, "the target folder is outside the allowed drives");
         return 0;
     }
-    if (!fs_job_begin(p, d, err, errn)) return 0;
+    if (!fs_job_begin("extract", p, d, err, errn)) return 0;
     snprintf(g_req.path, sizeof(g_req.path), "%s", p);
     snprintf(g_req.to, sizeof(g_req.to), "%s", d);
     snprintf(g_req.password, sizeof(g_req.password), "%s", password ? password : "");

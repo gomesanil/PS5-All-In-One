@@ -7,7 +7,7 @@ GEN := $(BUILD)/gen
 CC_HOST := clang
 HFLAGS := -std=c11 -Wall -Wextra -Werror -Wframe-larger-than=8192 -O1 -g -Isrc -I$(GEN) -D_DEFAULT_SOURCE
 
-CORE := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/history.c src/resolve.c src/dl.c
+CORE := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/history.c src/settings.c src/resolve.c src/dl.c
 
 .PHONY: all ps5 test clean
 
@@ -16,7 +16,7 @@ all: ps5
 DEPS_CC := $(CC_HOST)
 DEPS_BUILD := $(BUILD)/deps
 include deps.mk
-ARC := src/arc.c src/arc_rar.c src/arc_7z.c src/arc_zip.c src/extract.c
+ARC := src/arc.c src/arc_rar.c src/arc_7z.c src/arc_zip.c src/extract.c src/hash.c
 HDEPS := $(DEPS_INC) -DHAVE_CONFIG_H -D__LIBARCHIVE_BUILD
 
 ps5:
@@ -42,6 +42,9 @@ test: $(DEPS_O)
 	$(CC_HOST) $(HFLAGS) $(HDEPS) src/util.c src/log.c src/json.c src/ui_text.c src/fs.c $(ARC) tests/test_extract.c $(DEPS_O) -lpthread -o $(BUILD)/test_extract
 	./$(BUILD)/test_extract tests/archives > $(BUILD)/test_extract.out || (grep -E "FAIL|checks" $(BUILD)/test_extract.out; false)
 	grep checks $(BUILD)/test_extract.out
+	$(CC_HOST) $(HFLAGS) $(HDEPS) src/util.c src/log.c src/json.c src/fs.c src/settings.c src/hash.c tests/test_tools.c $(DEPS_O) -lpthread -o $(BUILD)/test_tools
+	./$(BUILD)/test_tools
+	@if command -v node > /dev/null; then node tests/test_curl.js; else echo 'test_curl: skipped, no node here'; fi
 	python3 tools/check_i18n.py
 
 clean:

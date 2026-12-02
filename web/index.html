@@ -46,6 +46,12 @@ textarea { min-height: 92px; resize: vertical; word-break: break-all; }
 .btn:focus, nav button:focus, input:focus, select:focus, textarea:focus { outline: 3px solid #ffc43d; outline-offset: 1px; }
 .check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; margin-top: 12px; }
 .check input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
+.favs { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; }
+.favs:empty { display: none; }
+.fav { display: inline-flex; border: 1px solid var(--line); border-radius: 99px; overflow: hidden; background: var(--soft); max-width: 100%; }
+.fav button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: .88em; padding: 6px 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fav button.x { color: var(--mute); padding: 6px 12px 6px 2px; flex: none; }
+.sum { font-family: ui-monospace, Consolas, monospace; font-size: .85em; word-break: break-all; margin: 2px 0 10px; }
 details.adv { margin-top: 12px; } details.adv summary { cursor: pointer; font-weight: 600; font-size: .9em; }
 .hint { color: var(--mute); font-size: .85em; margin: 4px 0 0; }
 .msg { margin: 10px 0 0; font-size: .9em; }
@@ -81,7 +87,7 @@ details.adv { margin-top: 12px; } details.adv summary { cursor: pointer; font-we
 .item .ic { width: 22px; text-align: center; flex: none; }
 .item .nm { flex: 1; min-width: 0; word-break: break-all; }
 .item .sz, .item .dt { color: var(--mute); font-size: .85em; white-space: nowrap; }
-@media (max-width: 640px) { .item .dt { display: none; } .stats { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 640px) { textarea { min-height: 124px; } .item .dt { display: none; } .stats { grid-template-columns: 1fr 1fr; } }
 #job { position: sticky; top: 72px; z-index: 4; }
 .badge.deleted, .badge.cancelled { color: var(--bad); } .badge.missing { color: var(--warn); }
 pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
@@ -134,10 +140,15 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
       <textarea id="url" spellcheck="false" autocomplete="off" data-tp="link_hint"></textarea>
       <label data-t="folder"></label>
       <div class="row"><div class="folder grow" id="dl-folder"></div><button class="btn" id="pick-folder" data-t="choose"></button></div>
+      <div class="favs" id="dl-favs"></div>
       <div class="row" style="margin-top:4px">
         <div class="grow">
           <label for="conns" data-t="connections"></label>
           <select id="conns"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option selected>32</option><option>64</option></select>
+        </div>
+        <div class="grow">
+          <label for="limit" data-t="limit"></label>
+          <select id="limit"></select>
         </div>
       </div>
       <details class="adv" id="adv">
@@ -164,6 +175,7 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
   <section id="page-fs" hidden>
     <div class="card">
       <div class="roots" id="roots"></div>
+      <div class="favs" id="fs-favs"></div>
       <div class="path" id="fs-path"></div>
       <div class="toolbar">
         <button class="btn small" id="fs-up" data-t="up"></button>
@@ -174,6 +186,8 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
         <button class="btn small" id="fs-paste"></button>
         <button class="btn small danger" id="fs-delete" data-t="delete"></button>
         <button class="btn small" id="fs-extract" data-t="extract"></button>
+        <button class="btn small" id="fs-hash" data-t="hash"></button>
+        <button class="btn small" id="fs-fav"></button>
         <button class="btn small" id="fs-all" data-t="select_all"></button>
         <button class="btn small" id="fs-refresh" data-t="refresh"></button>
         <button class="btn small" id="fs-here" data-t="download_here"></button>
@@ -249,6 +263,9 @@ const I18N = {
     advanced: "For sites that ask for a login", advanced_hint: "Easiest: in Chrome or Edge on a PC, start the download, open DevTools (F12), Network tab, right-click the download, Copy as cURL, and paste it in the link box. Or fill in the fields below. They go only to the link's own site and are forgotten when the download ends.",
     headers_one: "With these fields filled in, add one link at a time.", curl_bad: "This cURL command could not be read. Copy it again: Copy as cURL (cmd) or Copy as cURL (bash).",
     curl_post: "This command sends a form (POST). Copy the one of the download itself.",
+    limit: "Speed limit", no_limit: "No limit", fav_add: "☆ Add to favourites", fav_remove: "★ Remove from favourites",
+    hash: "MD5 / SHA-256", hash_t: "Checksum of \"{name}\"", hash_hint: "Paste here the MD5 or SHA-256 the site shows, to compare.", hash_same: "It matches. The file is right.",
+    hash_other: "It does not match. The file is not the same.", hash_length: "An MD5 has 32 characters and a SHA-256 has 64.", select_file: "Select one file.", job_hash: "Checking",
     page_error: "This link opens a web page, not the file, or it has expired. Open it in your browser, press that site's download button, copy the link of the download itself (in the browser's downloads list: copy download link) and paste it in \"New link\".",
     lang_name: "English",
   },
@@ -294,6 +311,9 @@ const I18N = {
     advanced: "Para sites que pedem login", advanced_hint: "Mais fácil: no Chrome ou Edge do PC, comece o download, abra o DevTools (F12), aba Rede, botão direito no download, Copiar como cURL, e cole na caixa do link. Ou preencha os campos abaixo. Eles só vão para o site do próprio link e são esquecidos quando o download termina.",
     headers_one: "Com estes campos preenchidos, adicione um link por vez.", curl_bad: "Não deu para ler este comando cURL. Copie de novo: Copiar como cURL (cmd) ou Copiar como cURL (bash).",
     curl_post: "Este comando envia um formulário (POST). Copie o do download em si.",
+    limit: "Limite de velocidade", no_limit: "Sem limite", fav_add: "☆ Adicionar às favoritas", fav_remove: "★ Tirar das favoritas",
+    hash: "MD5 / SHA-256", hash_t: "Verificação de \"{name}\"", hash_hint: "Cole aqui o MD5 ou SHA-256 que o site mostra, para comparar.", hash_same: "É igual. O arquivo está certo.",
+    hash_other: "É diferente. O arquivo não é o mesmo.", hash_length: "Um MD5 tem 32 caracteres e um SHA-256 tem 64.", select_file: "Selecione um arquivo.", job_hash: "Verificando",
     page_error: "Este link abre uma página, não o arquivo, ou já venceu. Abra ele no navegador, aperte o botão de baixar do site, copie o link do download em si (na lista de downloads do navegador: copiar link do download) e cole em \"Novo link\".",
     lang_name: "Português",
   },
@@ -317,7 +337,7 @@ function applyLang() {
   $("lang").value = lang;
   document.querySelectorAll("[data-t]").forEach(function (e) { e.textContent = t(e.getAttribute("data-t")); });
   document.querySelectorAll("[data-tp]").forEach(function (e) { e.placeholder = t(e.getAttribute("data-tp")); });
-  renderDownloads(); renderHistory(); renderFs(); renderPaste();
+  renderDownloads(); renderHistory(); renderFs(); renderPaste(); settingsShown = ""; renderSettings();
 }
 
 function fmtBytes(n) {
@@ -574,13 +594,49 @@ async function poll() {
     if (!langFromUser && state.lang && state.lang !== lang) { lang = state.lang; applyLang(); }
     $("ver").textContent = "v" + state.version;
     renderPhone();
-    renderDownloads(); renderJob();
+    renderDownloads(); renderJob(); renderSettings();
     if (tab === "dl") loadHistory();
   } catch (e) {
     online = false;
   }
   $("dot").className = "dot " + (online ? "on" : "off");
 }
+
+/* ---------- speed limit and favourite folders ---------- */
+const LIMITS = [0, 1, 2, 5, 10, 20, 30, 50];
+let settingsShown = "";
+function favorites() { return state && state.settings ? state.settings.favorites : []; }
+async function setFavorite(path, on) {
+  try { await api("POST", "/api/favorites", { path: path, on: on }); await poll(); } catch (e) { modal({ title: t("job_failed", { error: e.message }), no: null }); }
+}
+function renderFavs(box, onPick) {
+  box.innerHTML = "";
+  favorites().forEach(function (p) {
+    const chip = el("span", "fav"), go = el("button", "", "★ " + (p.slice(p.lastIndexOf("/") + 1) || p)), x = el("button", "x", "×");
+    go.title = p; go.onclick = function () { onPick(p); };
+    x.title = t("fav_remove"); x.setAttribute("aria-label", t("fav_remove")); x.onclick = function () { setFavorite(p, false); };
+    chip.appendChild(go); chip.appendChild(x); box.appendChild(chip);
+  });
+}
+function renderFavButton() {
+  $("fs-fav").textContent = t(favorites().indexOf(fsPath) >= 0 ? "fav_remove" : "fav_add");
+  $("fs-fav").disabled = !fsPath;
+}
+function renderSettings() {
+  renderFavButton();
+  const now = JSON.stringify(state && state.settings);
+  if (!state || !state.settings || now === settingsShown) return;
+  settingsShown = now;
+  renderFavs($("dl-favs"), function (p) { dlFolder = p; store("ps5dm.folder", p); showFolder(); });
+  renderFavs($("fs-favs"), openFolder);
+  const sel = $("limit"), cur = state.settings.limit / 1048576;
+  sel.innerHTML = "";
+  (LIMITS.indexOf(cur) < 0 ? LIMITS.concat([cur]) : LIMITS).forEach(function (m) {
+    const o = el("option", "", m ? m + " MB/s" : t("no_limit")); o.value = m; sel.appendChild(o);
+  });
+  sel.value = cur;
+}
+$("limit").onchange = function () { const v = $("limit").value; act(function () { return api("POST", "/api/settings", { limit: Math.round(v * 1048576) }); }); };
 
 /* ---------- downloads ---------- */
 let dlFolder = store("ps5dm.folder") || "/data";
@@ -818,11 +874,26 @@ async function askPassword(j) {
   if (pw) sendExtract(req, pw);
 }
 
+/* ---------- checksums ---------- */
+let hashing = false;
+async function showHash(j) {
+  const sums = j.result.split(" "), node = el("div"), input = el("input"), said = el("p", "msg");
+  ["MD5", "SHA-256"].forEach(function (n, i) { node.appendChild(el("b", "", n)); node.appendChild(el("div", "sum", sums[i])); });
+  input.type = "text"; input.spellcheck = false;
+  input.oninput = function () {
+    const v = input.value.replace(/\s/g, "").toLowerCase(), same = sums.indexOf(v) >= 0;
+    said.textContent = !v ? "" : same ? t("hash_same") : v.length === 32 || v.length === 64 ? t("hash_other") : t("hash_length");
+    said.className = "msg " + (same ? "ok" : "bad");
+  };
+  node.appendChild(input); node.appendChild(el("p", "hint", t("hash_hint"))); node.appendChild(said);
+  await modal({ title: t("hash_t", { name: j.path.slice(j.path.lastIndexOf("/") + 1) }), node: node, no: null });
+}
+
 /* ---------- files ---------- */
 let fsPath = "", fsData = null, roots = [], selected = {}, clip = null, fsMsgTimer = null;
 function fsMsg(text, bad) {
   const m = $("fs-msg"); m.hidden = !text; m.textContent = text || ""; m.className = "msg " + (bad ? "bad" : "ok");
-  clearTimeout(fsMsgTimer); if (text && !bad) fsMsgTimer = setTimeout(function () { fsMsg(""); }, 5000);
+  clearTimeout(fsMsgTimer); if (text) fsMsgTimer = setTimeout(function () { fsMsg(""); }, bad ? 10000 : 5000);
 }
 async function loadRoots() {
   try { roots = (await api("GET", "/api/fs/roots")).roots; } catch (e) { roots = []; }
@@ -860,6 +931,7 @@ function renderFs() {
   const list = $("fs-list"); list.innerHTML = "";
   $("fs-path").textContent = fsPath;
   $("fs-up").disabled = !fsData || fsData.root;
+  renderFavButton();
   if (!fsData) return;
   if (!fsData.entries.length) list.appendChild(el("p", "empty", t("empty_folder")));
   fsData.entries.forEach(function (e) {
@@ -934,6 +1006,13 @@ $("fs-extract").onclick = function () {
   if (sel.length !== 1 || !ARCHIVE.test(sel[0])) { fsMsg(t("not_archive"), true); return; }
   extractFile(sel[0]);
 };
+$("fs-hash").onclick = async function () {
+  const sel = selectedPaths();
+  const file = sel.length === 1 && fsData.entries.some(function (e) { return !e.dir && joinPath(fsData.path, e.name) === sel[0]; });
+  if (!file) { fsMsg(t("select_file"), true); return; }
+  try { await api("POST", "/api/fs/hash", { path: sel[0] }); hashing = jobWatch = true; poll(); } catch (e) { fsMsg(e.message, true); }
+};
+$("fs-fav").onclick = function () { if (fsPath) setFavorite(fsPath, favorites().indexOf(fsPath) < 0); };
 $("fs-here").onclick = function () {
   if (!fsPath) return;
   dlFolder = fsPath; store("ps5dm.folder", fsPath); showFolder();
@@ -960,6 +1039,7 @@ function renderJob() {
     if (j.code === "need_password" || j.code === "wrong_password") { jobWatch = false; jobShowUntil = 0; box.hidden = true; askPassword(j); return; }
     extracting = null;
   }
+  if (j.state !== "running" && hashing && j.op === "hash") { hashing = false; if (j.state === "done") showHash(j); }
   if (j.state !== "running" && jobWatch) { jobWatch = false; jobShowUntil = Date.now() + 8000; if (tab === "fs") openFolder(fsPath); }
 }
 
@@ -970,13 +1050,19 @@ async function pickFolder(start, opts) {
   let cur = start && roots.some(function (r) { return start === r.path || start.indexOf(r.path + "/") === 0; }) ? start : (roots[0] && roots[0].path);
   const node = el("div");
   const rootsBox = el("div", "roots"), pathBox = el("div", "path"), bar = el("div", "toolbar"), list = el("div", "list picker");
+  const favBox = el("div", "favs");
   const up = el("button", "btn small", t("up")), mk = el("button", "btn small", t("new_folder"));
   bar.appendChild(up); bar.appendChild(mk);
-  node.appendChild(rootsBox); node.appendChild(pathBox); node.appendChild(bar); node.appendChild(list);
+  node.appendChild(rootsBox); node.appendChild(favBox); node.appendChild(pathBox); node.appendChild(bar); node.appendChild(list);
   let data = null;
   async function go(path) {
     try { data = await api("GET", "/api/fs/list?path=" + encodeURIComponent(path)); cur = data.path; } catch (e) { data = null; }
     renderRoots(rootsBox, go, cur);
+    favBox.innerHTML = "";
+    favorites().forEach(function (p) {
+      const chip = el("span", "fav"), b = el("button", "", "★ " + p.slice(p.lastIndexOf("/") + 1));
+      b.title = p; b.onclick = function () { go(p); }; chip.appendChild(b); favBox.appendChild(chip);
+    });
     pathBox.textContent = cur || "";
     up.disabled = !data || data.root;
     list.innerHTML = "";

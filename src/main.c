@@ -4,6 +4,7 @@
 #include "http.h"
 #include "launcher.h"
 #include "log.h"
+#include "settings.h"
 #include "ui_text.h"
 #include "util.h"
 #include "version.h"
@@ -20,11 +21,13 @@
 #include <unistd.h>
 
 #ifdef __PROSPERO__
+#include <dlfcn.h>
 #include <ps5/kernel.h>
 #include <sys/sysctl.h>
 #endif
 
 #define GAP_MS    3000
+#define AWAKE_MS  25000
 
 static char STATE_DIR[256], LOG_PATH[300], STOP_FLAG[300], PID_FILE[300];
 
@@ -144,6 +147,33 @@ static void log_system_and_elevate(void)
 #endif
 }
 
+/* While there is work, the console is told that it is in use: it would go to rest mode by itself in
+ * the middle of a long download */
+static void keep_awake(void)
+{
+#ifdef __PROSPERO__
+    static int (*tick)(void), (*reset)(void);
+    static int looked, said;
+    if (!looked) {
+        looked = 1;
+        tick = (int (*)(void))dlsym(RTLD_DEFAULT, "sceSystemServicePowerTick");
+        reset = (int (*)(void))dlsym(RTLD_DEFAULT, "sceShellCoreUtilResetAutoPowerDownTimer");
+    }
+    int a = tick ? tick() : -1, b = reset ? reset() : -1;
+    if (!said) {
+        said = 1;
+        log_line("main: keeping the console awake (power tick %s 0x%08x, timer reset %s 0x%08x)", tick ? "found" : "missing",
+                 (unsigned)a, reset ? "found" : "missing", (unsigned)b);
+    }
+#endif
+}
+
+static void path_changed(const char *from, const char *to)
+{
+    history_path_changed(from, to);
+    settings_path_changed(from, to);
+}
+
 int main(void)
 {
     signal(SIGINT, on_signal);
@@ -177,7 +207,8 @@ int main(void)
     if (!http_init()) log_line("main: the HTTP library did not start: downloads will fail");
     log_step("starting downloads");
     fs_set_busy_check(dl_busy_path);
-    fs_set_changed(history_path_changed);
+    fs_set_changed(path_changed);
+    settings_init(STATE_DIR);
     history_init(STATE_DIR);
     if (!dl_init(STATE_DIR)) log_line("main: the download queue did not start");
     log_step("starting the page");
@@ -187,7 +218,7 @@ int main(void)
     log_step("running");
     log_line("main: started");
 
-    long long last = now_ms();
+    long long last = now_ms(), awake = 0;
     while (g_running && !web_exit_requested()) {
         if (access(STOP_FLAG, F_OK) == 0) {
             unlink(STOP_FLAG);
@@ -199,6 +230,10 @@ int main(void)
         /* A loop that ticks every 250 ms going silent for seconds means the console slept */
         if (now - last > GAP_MS) log_line("main: the loop stood still for %lld ms (rest mode?)", now - last);
         last = now;
+        if (now - awake >= AWAKE_MS && (dl_is_active() || fs_job_running())) {
+            awake = now;
+            keep_awake();
+        }
     }
 
     log_step("stopping");

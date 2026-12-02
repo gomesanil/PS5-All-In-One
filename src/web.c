@@ -2,10 +2,12 @@
 #include "dl.h"
 #include "extract.h"
 #include "fs.h"
+#include "hash.h"
 #include "history.h"
 #include "http.h"
 #include "json.h"
 #include "log.h"
+#include "settings.h"
 #include "ui_text.h"
 #include "util.h"
 #include "version.h"
@@ -119,6 +121,8 @@ static void send_state(int fd)
     jb_str(&b, address);
     jb_printf(&b, ",");
     dl_state_json(&b);
+    jb_printf(&b, ",");
+    settings_json(&b);
     jb_printf(&b, ",");
     fs_job_json(&b);
     jb_printf(&b, "}");
@@ -296,6 +300,9 @@ static void api_fs(int fd, const char *method, const char *rest, const char *que
                  extract_start(path, to, pw, json_bool(body, "subfolder", 1), json_bool(body, "delete", 0), err, sizeof(err));
         memset(pw, 0, sizeof(pw));
         respond_result(fd, ok, err[0] ? err : "path and to are required");
+    } else if (!strcmp(rest, "hash")) {
+        int ok = json_str(body, "path", path, sizeof(path)) && hash_start(path, err, sizeof(err));
+        respond_result(fd, ok, err[0] ? err : "path is required");
     } else if (!strcmp(rest, "job/cancel")) {
         fs_job_cancel();
         respond_result(fd, 1, NULL);
@@ -400,6 +407,14 @@ static void handle(int fd)
         respond_result(fd, history_remove(atoi(target + 13)), "no such record");
     } else if (!strncmp(target, "/api/fs/", 8)) {
         api_fs(fd, method, target + 8, query, body);
+    } else if (!strcmp(target, "/api/settings") && !strcmp(method, "POST")) {
+        int ok = json_get(body, "limit") != NULL;
+        if (ok) settings_set_limit(json_num(body, "limit", 0));
+        respond_result(fd, ok, "limit is required");
+    } else if (!strcmp(target, "/api/favorites") && !strcmp(method, "POST")) {
+        char path[FS_PATH_MAX], err[192] = "";
+        int ok = json_str(body, "path", path, sizeof(path)) && settings_favorite(path, json_bool(body, "on", 1), err, sizeof(err));
+        respond_result(fd, ok, err[0] ? err : "path is required");
     } else if (!strcmp(target, "/api/exit") && !strcmp(method, "POST")) {
         g_web.exit_asked = 1;
         respond_result(fd, 1, NULL);

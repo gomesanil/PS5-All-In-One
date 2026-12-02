@@ -4,6 +4,7 @@
 #include "http.h"
 #include "log.h"
 #include "resolve.h"
+#include "settings.h"
 #include "ui_text.h"
 #include "util.h"
 
@@ -392,6 +393,29 @@ static int write_at(dl_t *d, const char *buf, long long len, long long off)
     return 1;
 }
 
+/* The speed limit: all connections take turns on one clock. Each waits until the bytes it read have
+ * been paid for. */
+#define LIMIT_READ (64 * 1024)
+
+static void pace(dl_t *d, long long bytes)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static long long free_at, for_limit;   /* microseconds */
+    long long limit = settings_limit();
+    if (limit <= 0) return;
+    long long now = now_ms() * 1000;
+    pthread_mutex_lock(&lock);
+    if (free_at < now || for_limit != limit) free_at = now;
+    for_limit = limit;
+    free_at += bytes * 1000000 / limit;
+    long long wait = free_at - now;
+    pthread_mutex_unlock(&lock);
+    while (wait > 0 && !d->stop && settings_limit() == limit) {
+        sleep_ms(wait < 100000 ? (int)(wait / 1000) + 1 : 100);
+        wait -= 100000;
+    }
+}
+
 /* Downloads one segment until it is done, the server refuses or it fails too often.
  * Returns 1 when it may take another segment, 0 when this worker should stop. */
 static int work_segment(worker_t *w, int si, char *buf)
@@ -467,9 +491,12 @@ static int work_segment(worker_t *w, int si, char *buf)
         size_t fill = 0;
         int ended = 0, broken = 0, seg_done = 0;
         while (!seg_done) {
-            int n = d->stop ? 0 : http_read(c, buf + fill, BUF_SIZE - fill);
+            size_t room = BUF_SIZE - fill;
+            if (settings_limit() > 0 && room > LIMIT_READ) room = LIMIT_READ;
+            int n = d->stop ? 0 : http_read(c, buf + fill, room);
             if (n > 0) {
                 fill += (size_t)n;
+                pace(d, n);
                 pthread_mutex_lock(&g_lock);
                 d->recv += n;
                 pthread_mutex_unlock(&g_lock);
@@ -1084,6 +1111,15 @@ int dl_set_url(int id, const char *url, const http_opts_t *opts, char *err, size
     http_url_for_log(url, where, sizeof(where));
     log_line("dl %d: new link %s", id, where);
     return 1;
+}
+
+int dl_is_active(void)
+{
+    int active = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < MAX_DL && !active; i++) active = g_dl[i].used && (g_dl[i].state == ST_RUNNING || g_dl[i].state == ST_QUEUED);
+    pthread_mutex_unlock(&g_lock);
+    return active;
 }
 
 int dl_remove(int id)

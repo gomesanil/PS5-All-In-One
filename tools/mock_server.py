@@ -40,6 +40,7 @@ DOWNLOADS = [
      "cert_error": False, "page_error": True, "error": "the link opens a web page, not a file"},
 ]
 JOB = None
+SETTINGS = {"limit": 0, "favorites": ["/data/games"]}
 NEXT_ID = 4
 LOG = ["[12:00:00.000] main | PS5 Download Manager 0.1.0 (mock)"]
 
@@ -124,10 +125,12 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             if u.path == "/api/state":
                 return self.send(200, {"version": "0.1.0", "build": 1, "lang": "pt", "uptime": int(time.time() - START),
-                                       "roots_loaded": 121, "address": f"http://192.168.100.14:{self.server.server_port}", "downloads": DOWNLOADS, "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
+                                       "roots_loaded": 121, "address": f"http://192.168.100.14:{self.server.server_port}", "downloads": DOWNLOADS, "settings": SETTINGS, "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
             if u.path == "/api/log":
                 text = "\n".join(LOG) + "\n"
                 return self.send(200, text, "text/plain", {"X-Log-Offset": str(len(text))})
+            if u.path == "/api/history":
+                return self.send(200, {"history": []})
             if u.path == "/api/fs/roots":
                 return self.send(200, {"roots": roots()})
             if u.path == "/api/fs/list":
@@ -183,6 +186,18 @@ class H(BaseHTTPRequestHandler):
                 paths = b.get("from") or b.get("paths") or []
                 JOB = {"op": op, "state": "running", "count": len(paths), "total": 6 * GB if op != "delete" else 12, "done": 0,
                        "current": paths[0].rsplit("/", 1)[1] if paths else "", "to": b.get("to", ""), "error": "", "paths": paths}
+                return self.send(200, {"ok": True})
+            if u.path in ("/api/fs/extract", "/api/fs/hash"):
+                op = u.path.rsplit("/", 1)[1]
+                JOB = {"op": op, "state": "running", "count": 1, "total": 6 * GB, "done": 0, "current": b["path"].rsplit("/", 1)[1],
+                       "to": b.get("to", ""), "path": b["path"], "code": "", "error": "", "paths": [],
+                       "result": "900150983cd24fb0d6963f7d28e17f72 " + "ba7816bf8f01cfea414140de5dae2223" * 2 if op == "hash" else ""}
+                return self.send(200, {"ok": True})
+            if u.path == "/api/settings":
+                SETTINGS["limit"] = b["limit"]
+                return self.send(200, {"ok": True})
+            if u.path == "/api/favorites":
+                SETTINGS["favorites"] = [f for f in SETTINGS["favorites"] if f != b["path"]] + ([b["path"]] if b.get("on") else [])
                 return self.send(200, {"ok": True})
             if u.path == "/api/fs/job/cancel":
                 if JOB:

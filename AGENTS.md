@@ -102,6 +102,8 @@ Only rules you can check by reading a diff.
 | `src/history.c` | Finished and cancelled downloads, and where each file is now |
 | `src/arc*.c`, `src/extract.c` | Archives: parts and decryption as one plain file, and the extraction job over libarchive |
 | `deps.mk`, `src/deps/`, `tools/get-deps.sh` | The extraction libraries: how they are fetched and built |
+| `src/settings.c` | Speed limit and favourite folders |
+| `src/hash.c` | MD5 and SHA-256 job |
 | `src/json.c` | Small JSON reader and writer for the API and the saved state |
 | `src/launcher.c` | Media tab tile (`PSDM00001`) |
 | `src/log.c`, `src/ui_text.c`, `src/util.c` | Log file, notifications and their texts, clock and threads |

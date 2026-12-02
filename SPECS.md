@@ -9,12 +9,15 @@ In scope:
 - Page links of Pixeldrain, MediaFire, Google Drive, Dropbox and GitHub (blob pages). See "Page links".
 - A queue: pause, resume, cancel, retry, and replace the link of a paused or failed download (host tokens expire). Downloads survive a payload restart and rest mode.
 - A file manager inside the allowed roots: browse, new folder, rename, copy, move, paste, delete.
+- A cookie, Authorization, Referer and User-Agent for a link, typed or taken from a pasted "Copy as cURL" command.
+- A speed limit for all downloads together, favourite folders, and the MD5 and SHA-256 of a file.
+- Keeping the console awake while a download or a file job runs.
 - Extraction of zip, rar (4 and 5), 7z, tar, tar.gz and tar.xz archives, with a password and in parts. It is always started by the user, never on its own.
 - A page on port 8130, also reachable from a Media tab tile, usable from a phone, a PC or the PS5 browser.
 - Page and notifications in English and Portuguese.
 
 Out of scope:
-- Torrents, Mega, and links that need a login or the browser's cookies.
+- Torrents, Mega, and signing in to sites. A link that needs the browser's cookies is taken with them, pasted by the user.
 - Installing PKGs, saves, payload loading, or anything else ProsperoMgr does beyond files.
 - Uploading files from the PC to the console.
 
@@ -76,6 +79,17 @@ What the step 0 spike found on the console (13.60, 1 Dec):
 
 Only the site the user pasted is asked. Google sends its files from another of its own hosts. When nothing is found, the download goes on with the pasted link, and the page check explains what is wrong. Buzzheavier is left out: it refuses the payload (2 Dec).
 
+### Headers of a link
+
+- The cookie and Authorization go only to the pasted link's own host and port, never from HTTPS to plain HTTP. A redirect to another host gets the User-Agent and, as in a browser, only the site of the Referer.
+- They are in `queue.json`, as resuming needs them. They are never in the log or in `/api/state`, and are erased when the file is complete. A new link on another host drops them.
+- The page reads cURL commands itself (cmd and bash forms). A form (POST) is refused.
+
+### Speed limit and staying awake
+
+- All connections take turns on one clock, so the limit holds for their sum. It can change while a download runs.
+- While there is work, every 25 s the payload calls `sceSystemServicePowerTick` and `sceShellCoreUtilResetAutoPowerDownTimer`. What they return is in the log once. Not seen on the console yet.
+
 ### Files on disk
 
 - A download writes to `<name>.part` in the chosen folder, next to `<name>.part.json`, its state: URL, size, ETag or Last-Modified, and the done ranges. On success the part file is renamed to `<name>` and the state is removed.
@@ -110,7 +124,7 @@ Only the site the user pasted is asked. Google sends its files from another of i
 | `/data/ps5dm/ps5dm.pid`, `/data/ps5dm/stop` | Single-instance control |
 | `/data/ps5dm/queue.json` | The queue: every download and where its state file is |
 | `/data/ps5dm/history.json` | Finished and cancelled downloads |
-| `/data/ps5dm/settings.json` | Default folder, default connections, speed limit |
+| `/data/ps5dm/settings.json` | Speed limit and favourite folders |
 | `/user/app/PSDM00001/sce_sys/` | Media tab tile: `param.json` (`deeplinkUri` `http://127.0.0.1:8130/`) and `icon0.png` |
 
 ## Contracts
@@ -121,10 +135,10 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 |---|---|
 | `GET /` | The page |
 | `GET /ping` | `ps5dm-ok`, with `Access-Control-Allow-Origin: *` |
-| `GET /api/state` | Version, console language, uptime, downloads (id, name, folder, size, done, speed, connections, state, error), running file job |
-| `POST /api/downloads` | `{url, dir, name?, connections?, insecure?}` (`insecure` defaults to true). Returns the new id. `400` when the URL is not http/https or the folder is outside the roots. |
+| `GET /api/state` | Version, console language, uptime, downloads (id, name, folder, size, done, speed, connections, state, error), settings, running file job |
+| `POST /api/downloads` | `{url, dir, name?, connections?, insecure?, cookie?, auth?, referer?, agent?}` (`insecure` defaults to true). Returns the new id. `400` when the URL is not http/https or the folder is outside the roots. |
 | `POST /api/downloads/<id>/pause`, `/resume`, `/retry` | Change a download's state |
-| `POST /api/downloads/<id>/url` | `{url}`: a new link for a paused or failed download. It resumes only if the size (and ETag or Last-Modified, when sent) match the part file. |
+| `POST /api/downloads/<id>/url` | `{url, cookie?, auth?, referer?, agent?}`: a new link for a paused or failed download. It resumes only if the size (and ETag or Last-Modified, when sent) match the part file. |
 | `DELETE /api/downloads/<id>` | Cancel: stops it if running, deletes its part file and state, and removes it from the list. A finished download only leaves the list; its file stays. |
 | `GET /api/history` | The last 100 finished and cancelled downloads: name, path, size, time, state (`done`, `missing`, `deleted`, `cancelled`). Moves, renames and deletes made in the file manager are followed. |
 | `DELETE /api/history/<id>` | Drop a record; the file stays |
@@ -136,7 +150,9 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `POST /api/fs/delete` | `{paths}`. Starts a job. |
 | `POST /api/fs/extract` | `{path, to, password?, subfolder?, delete?}` (`subfolder` defaults to true). Starts a job; `path` may be any part. The job's `code` says why it failed: `need_password`, `wrong_password`, `missing` (a part), `space`, `damaged`, `unsupported`, `unsafe`, `busy`, `write`, `exists` (without `subfolder`: a name is taken, and `error` is that name). |
 | `POST /api/fs/job/cancel` | Cancel the running job |
-| `GET /api/settings`, `POST /api/settings` | Default folder, connections, speed limit |
+| `POST /api/fs/hash` | `{path}`. Starts a job; its `result` is `<md5> <sha256>`. |
+| `POST /api/settings` | `{limit}` in bytes a second, 0 for none. `/api/state` has it in `settings`. |
+| `POST /api/favorites` | `{path, on}`. `/api/state` lists them in `settings`. |
 | `GET /api/log[?since=N]` | Up to 32 KB of the log. `X-Log-Offset` says where the next read starts. |
 | `POST /api/exit` | Stop the payload. Running downloads are saved and resume on the next start. |
 
@@ -151,6 +167,7 @@ The policy is to test the main path only.
 - Host tests (`make test`) cover what runs without a PS5: the segment planner and the split rule, `Content-Range` and `Content-Disposition` parsing, file name cleaning, the state file round trip, and the path checks of the file manager.
 - `tests/test_dl_local.c` runs the real engine over the host HTTP client against a local server written in the test. The server can refuse ranges, cut connections, answer slowly per connection, and change the file between runs. It checks that the file comes out byte for byte, that resume keeps what was done, and that a changed file restarts.
 - File manager operations are tested on a temporary folder on the host.
+- `tests/test_resolve.c` covers the page links, `tests/test_tools.c` the settings and checksums, and `tests/test_curl.js` the cURL reader (run where node is installed).
 - Speed, HTTPS, and behaviour on exFAT and in rest mode are validated by the maintainer on a PS5. Commit messages and release notes say which parts were validated where.
 
 Reference for speed on the PS5, measured from `/api/state` on the same file and network:

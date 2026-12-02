@@ -9,6 +9,7 @@
 #include "http.h"
 #include "json.h"
 #include "log.h"
+#include "settings.h"
 #include "util.h"
 
 #include <netinet/in.h>
@@ -540,6 +541,33 @@ static int queue_has(const char *text)
     return found;
 }
 
+static void test_dl_speed_limit_holds_and_comes_off(void)
+{
+    /* arrange: 12 MB at 4 MB/s takes 3 s */
+    server(1, 0, 0, 0);
+    settings_set_limit(4 * 1024 * 1024);
+    /* act */
+    long long t = now_ms();
+    int id = add("/files/game.bin", 8);
+    view_t v = wait_for(id, 0);
+    t = now_ms() - t;
+    /* assert */
+    check(!strcmp(v.state, "done") && file_matches("game.bin", 0) && t > 2300 && t < 6000, "limit: the speed is held");
+    dl_remove(id);
+    remove_file("game.bin");
+    settings_set_limit(100 * 1024);
+    t = now_ms();
+    id = add("/files/game.bin", 8);
+    sleep_ms(1500);
+    check(dl_is_active() && view(id).done < FILE_SIZE / 2, "limit: a low one is held");
+    settings_set_limit(0);
+    v = wait_for(id, 0);
+    check(!strcmp(v.state, "done") && file_matches("game.bin", 0) && now_ms() - t < 8000, "limit: taken off while running");
+    check(!dl_is_active(), "nothing active at the end");
+    dl_remove(id);
+    remove_file("game.bin");
+}
+
 static void test_dl_headers_go_to_own_host_only(void)
 {
     /* arrange */
@@ -625,6 +653,7 @@ int main(void)
     fs_set_roots(roots, 1);
     fs_set_changed(history_path_changed);
     history_init(g_state);
+    settings_init(g_state);
     if (!start_server() || !http_init() || !dl_init(g_state)) {
         printf("test_dl_local: setup failed\n");
         return 1;
@@ -640,6 +669,7 @@ int main(void)
     test_dl_cancel_deletes_temporary_files();
     test_history_move_delete_cancel_follow_the_file();
     test_dl_page_link_refused_keeps_part();
+    test_dl_speed_limit_holds_and_comes_off();
     test_dl_headers_go_to_own_host_only();
     test_dl_add_outside_roots_refused();
     dl_stop();

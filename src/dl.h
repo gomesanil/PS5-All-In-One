@@ -38,6 +38,9 @@ int dl_remove(int id);
 /* "downloads":[...] for /api/state. */
 void dl_state_json(jb_t *b);
 
+/* 1 while a download runs or waits in the queue. */
+int dl_is_active(void);
+
 /* 1 when a queued or running download writes inside path (or at it). */
 int dl_busy_path(const char *path);
 

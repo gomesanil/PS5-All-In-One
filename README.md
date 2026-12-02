@@ -20,6 +20,9 @@ Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/r
 - Cancelling a download deletes what was downloaded.
 - A history of finished and cancelled downloads, where each file can be moved or deleted.
 - Takes page links of Pixeldrain, MediaFire, Google Drive, Dropbox and GitHub.
+- Takes a "Copy as cURL" command, or a cookie and other headers, for sites that ask for a login.
+- Speed limit, favourite folders, and MD5 and SHA-256 of any file.
+- Keeps the console awake while it works.
 - Extracts zip, rar, 7z, tar, tar.gz and tar.xz on the console, with a password and in parts, into a new subfolder or straight into the folder you pick. It checks first that everything fits and never replaces a file. Solid archives in the old RAR4 format are not supported.
 - File manager on `/data`, USB drives (`/mnt/usb0` to `/mnt/usb7`) and `/mnt/ext0` and `/mnt/ext1`: browse, new folder, rename, copy, move, delete. Deleting always asks first, and the PS5 has no recycle bin.
 - English and Portuguese.
