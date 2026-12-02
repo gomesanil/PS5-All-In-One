@@ -70,7 +70,7 @@ To confirm in step 0 of the build order: that `libSceHttp` sends a `Range` heade
 
 | Path on the PS5 | What |
 |---|---|
-| `/data/ps5dm/ps5dm.log` | Log, appended across runs |
+| `/data/ps5dm/ps5dm.txt` | Log, appended across runs. A `.txt` so it opens anywhere (asked by the maintainer). |
 | `/data/ps5dm/ps5dm.pid`, `/data/ps5dm/stop` | Single-instance control |
 | `/data/ps5dm/queue.json` | The queue: every download and where its state file is |
 | `/data/ps5dm/settings.json` | Default folder, default connections, speed limit |
