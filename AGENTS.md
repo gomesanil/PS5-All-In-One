@@ -28,7 +28,7 @@ Every change is judged against this path, as the user walks it:
 3. Change the code following "Code style" below.
 4. Run the quality gate.
 5. Build a test ELF and hand it to the maintainer. Say plainly what was checked on the PC and what still needs the PS5.
-6. Commit in Conventional Commits, one logical change per commit.
+6. Commit in Conventional Commits, one logical change per commit, and push the branch after each commit. The maintainer wants every change on GitHub as it is made.
 7. When the maintainer confirms it works on the PS5, merge into `main` (fast-forward), push, and delete the branch.
 
 Code that was written is not a path that was walked. Only the maintainer's test on the PS5 counts as walked.
