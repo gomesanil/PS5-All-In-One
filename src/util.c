@@ -1,7 +1,12 @@
 #include "util.h"
 #include "log.h"
 
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
 #include <stdlib.h>
+#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -15,6 +20,20 @@ long long now_ms(void)
 void sleep_ms(int ms)
 {
     if (ms > 0) usleep((useconds_t)ms * 1000);
+}
+
+int local_ipv4(char *out, size_t n)
+{
+    struct ifaddrs *list, *ifa;
+    int found = 0;
+    if (getifaddrs(&list) != 0) return 0;
+    for (ifa = list; ifa && !found; ifa = ifa->ifa_next) {
+        if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
+        if (!(ifa->ifa_flags & IFF_UP) || (ifa->ifa_flags & IFF_LOOPBACK)) continue;
+        found = inet_ntop(AF_INET, &((struct sockaddr_in *)ifa->ifa_addr)->sin_addr, out, (socklen_t)n) != NULL;
+    }
+    freeifaddrs(list);
+    return found;
 }
 
 #define THREAD_STACK (512 * 1024)

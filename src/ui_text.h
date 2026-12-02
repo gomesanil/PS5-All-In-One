@@ -6,6 +6,7 @@
 typedef enum {
     UI_RUNNING,      /* %s version */
     UI_RUNNING_IP,   /* %s version, %s IP, %d port */
+    UI_DL_STARTED,   /* %s file name */
     UI_DL_DONE,      /* %s file name */
     UI_DL_FAILED,    /* %s file name */
     UI_STOPPED,

@@ -109,9 +109,13 @@ static int query_get(const char *query, const char *key, char *out, size_t cap)
 static void send_state(int fd)
 {
     jb_t b;
+    char ip[64] = "", address[96] = "";
+    if (local_ipv4(ip, sizeof(ip))) snprintf(address, sizeof(address), "http://%s:%d", ip, g_web.port);
     jb_init(&b);
-    jb_printf(&b, "{\"version\":\"%s\",\"build\":%d,\"lang\":\"%s\",\"uptime\":%lld,\"roots_loaded\":%d,", PSDM_VERSION,
+    jb_printf(&b, "{\"version\":\"%s\",\"build\":%d,\"lang\":\"%s\",\"uptime\":%lld,\"roots_loaded\":%d,\"address\":", PSDM_VERSION,
               PSDM_BUILD, ui_lang_code(), (now_ms() - g_web.started) / 1000, http_roots_loaded());
+    jb_str(&b, address);
+    jb_printf(&b, ",");
     dl_state_json(&b);
     jb_printf(&b, ",");
     fs_job_json(&b);

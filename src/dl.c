@@ -644,6 +644,7 @@ static void run(dl_t *d)
     pthread_mutex_unlock(&g_lock);
     if (why) log_line("dl %d: starting over: %s", d->id, why);
     else if (!restart) log_line("dl %d: resuming at %lld of %lld", d->id, d->done, d->size);
+    notify_ps5(ui_text(UI_DL_STARTED), d->name);
 
     long long free_b = fs_free_bytes(d->dir);
     if (size > 0 && free_b >= 0 && size - d->done + SPACE_MARGIN > free_b) {

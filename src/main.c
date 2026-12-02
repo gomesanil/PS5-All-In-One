@@ -10,14 +10,10 @@
 
 #include <arpa/inet.h>
 #include <fcntl.h>
-#include <ifaddrs.h>
-#include <net/if.h>
-#include <netinet/in.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -37,21 +33,6 @@ static void on_signal(int sig)
 {
     (void)sig;
     g_running = 0;
-}
-
-/* The console's LAN address for the start notification: the first IPv4 interface up and not loopback */
-static int local_ipv4(char *out, size_t n)
-{
-    struct ifaddrs *list, *ifa;
-    int found = 0;
-    if (getifaddrs(&list) != 0) return 0;
-    for (ifa = list; ifa && !found; ifa = ifa->ifa_next) {
-        if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
-        if (!(ifa->ifa_flags & IFF_UP) || (ifa->ifa_flags & IFF_LOOPBACK)) continue;
-        found = inet_ntop(AF_INET, &((struct sockaddr_in *)ifa->ifa_addr)->sin_addr, out, (socklen_t)n) != NULL;
-    }
-    freeifaddrs(list);
-    return found;
 }
 
 /* A process's name, as the PS5 kernel lays out kinfo_proc (the offsets BlueBird uses). Returns 1 if read. */
