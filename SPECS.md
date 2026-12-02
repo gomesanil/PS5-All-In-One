@@ -46,7 +46,7 @@ One process, with these threads:
 | web | `web.c` | Page and API |
 | download scheduler | `dl.c` | Runs the queue, starts and stops workers, saves state every second |
 | download workers | `dl.c`, `http.c` | One per connection of a running download |
-| file jobs | `fs.c` | One job at a time: copy, move across filesystems, recursive delete |
+| file jobs | `fs.c`, `extract.c` | One job at a time: copy, move across filesystems, recursive delete, extraction |
 
 Shared state goes through small mutex-guarded structs. No thread holds a lock while doing network or disk I/O.
 
@@ -167,6 +167,7 @@ The policy is to test the main path only.
 - `tests/test_dl_local.c` runs the real engine over the host HTTP client against a local server written in the test. The server can refuse ranges, cut connections, answer slowly per connection, and change the file between runs. It checks that the file comes out byte for byte, that resume keeps what was done, and that a changed file restarts.
 - File manager operations are tested on a temporary folder on the host.
 - `tests/test_resolve.c` covers the page links, `tests/test_settings.c` the settings, and `tests/test_curl.js` the cURL reader (run where node is installed).
+- Seen on the maintainer's PS5 (13.60, up to b13, 2 Dec): a MediaFire page link, extracting a zip, and downloading to an external drive.
 - Speed, HTTPS, and behaviour on exFAT and in rest mode are validated by the maintainer on a PS5. Commit messages and release notes say which parts were validated where.
 
 Reference for speed on the PS5, measured from `/api/state` on the same file and network:
@@ -182,25 +183,6 @@ Add a row for each measurement. Compare 1 connection against the default.
 ## Releases
 
 GitHub releases on `jpemendonca/PS5-Download-Manager`. Asset: `PS5-Download-Manager.elf`. A release is published only on the maintainer's explicit request. The steps are in `AGENTS.md`.
-
-## Build order
-
-Every test ELF costs the maintainer a trip to the console, so a build covers the whole main path, not one piece of it. Remove this section once step 3 is released.
-
-0. Spike. A throwaway ELF that, from a URL list in `/data/ps5dm/spike.txt`, tests `libSceHttp` on the console: HTTPS to GitHub, Cloudflare and a Let's Encrypt site, a `Range` request returning `206`, redirects, and the speed of 1, 4, 8 and 16 parallel connections to the same file, writing to `/data` and to a USB drive. Results go to the log. This settles the open points of "HTTP client" before the engine is written. It is not merged into `main`. Done on 1 Dec, results in "HTTP client"; the code stays on the local `feat/spike` branch.
-1. First test build: the whole main path in one ELF.
-   - Shell: start-up, single instance, log, start notification with the address, page on 8130, Media tab tile, `/api/log`, `/api/exit`.
-   - HTTP client as "HTTP client" says: embedded roots, "skip verification" per download, 64 KB header limit, redirects followed and the final URL kept for the workers.
-   - Engine: probe, up to 64 connections (default 32), split rule, retries, connections the server refuses, resume from the state file, free space check, name from `Content-Disposition`. Pool usage and accepted connections in the log.
-   - Queue: pause, resume, cancel (deletes the temporary files), retry, replace link.
-   - Page: paste a link, pick a folder, choose connections; each download shows progress, current and average speed, time left, active connections and the error with its HTTP status. English and Portuguese, phone width, PS5 browser.
-   - File manager: roots with free space, browse, new folder, rename, copy, cut, paste, delete with confirmation, jobs with progress and cancel.
-   - Notifications: started, download finished, download failed.
-   - Before handing it over: the gate, the engine against the local test server (no ranges, cut connections, refused extra connections, slow connections, a changed file), and the page in the browser pane with the mock server.
-   - The maintainer's test: a direct file host link (25.69 GB) and a GitHub release asset, both to `/data`; speed with 1 connection against the default; then move the file and delete something in the file manager.
-   - Built on 1 Dec as `PS5-Download-Manager-b3-test-main-path.elf` (branch `feat/main-path`). Checked on the PC: the gate, and the real host build serving the page with a 300 MB download over 8 connections, pause, new link, cancel, cut, paste and delete. Waiting for the PS5.
-2. Fixes from that test, in as few builds as possible. Fill the speed table in "Tests".
-3. Polish and release: settings, README with screenshots, first release.
 
 ## Decisions
 
