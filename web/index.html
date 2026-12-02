@@ -134,7 +134,7 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
       <div class="row" style="margin-top:4px">
         <div class="grow">
           <label for="conns" data-t="connections"></label>
-          <select id="conns"><option>1</option><option>2</option><option>4</option><option selected>8</option><option>16</option><option>32</option><option>64</option></select>
+          <select id="conns"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option selected>32</option><option>64</option></select>
         </div>
       </div>
       <label class="check"><input type="checkbox" id="insecure"><span data-t="insecure"></span></label>
@@ -202,7 +202,7 @@ const I18N = {
     new_download: "New download", link: "Direct download link", link_hint: "Paste the link here (https://...)",
     folder: "Save to", choose: "Choose", connections: "Connections",
     insecure: "Don't check the site's certificate",
-    insecure_hint: "Only if the download fails with \"certificate not trusted\". Your downloads still work, but the connection is not verified.",
+    insecure_hint: "The PS5 cannot check site certificates yet, so HTTPS links need this. Uncheck it only to test a check.",
     download: "Download", downloads: "Downloads", no_downloads: "No downloads yet. Paste a link above.",
     certs_missing: "The security certificates did not load. HTTPS links need \"Don't check the site's certificate\".",
     need_url: "Paste a link first.", need_folder: "Choose a folder first.", added: "Added to the list.",
@@ -238,7 +238,7 @@ const I18N = {
     new_download: "Novo download", link: "Link direto do download", link_hint: "Cole o link aqui (https://...)",
     folder: "Salvar em", choose: "Escolher", connections: "Conexões",
     insecure: "Não verificar o certificado do site",
-    insecure_hint: "Só se o download falhar com \"certificado não confiável\". O download funciona, mas a conexão não é verificada.",
+    insecure_hint: "O PS5 ainda não consegue verificar certificados, então links HTTPS precisam disto. Desmarque só para testar a verificação.",
     download: "Baixar", downloads: "Downloads", no_downloads: "Nenhum download ainda. Cole um link acima.",
     certs_missing: "Os certificados de segurança não carregaram. Links HTTPS precisam de \"Não verificar o certificado do site\".",
     need_url: "Cole um link primeiro.", need_folder: "Escolha uma pasta primeiro.", added: "Adicionado à lista.",
@@ -560,7 +560,8 @@ function showFolder() { $("dl-folder").textContent = dlFolder; }
 const savedConns = store("ps5dm.conns");
 if (savedConns) $("conns").value = savedConns;
 $("conns").onchange = function () { store("ps5dm.conns", $("conns").value); };
-$("insecure").checked = store("ps5dm.insecure") === "1";
+/* Checked unless the user unchecked it: the PS5 verifies no certificate yet (1 Dec) */
+$("insecure").checked = store("ps5dm.insecure") !== "0";
 $("insecure").onchange = function () { store("ps5dm.insecure", $("insecure").checked ? "1" : "0"); };
 
 function addMsg(text, bad) { const m = $("add-msg"); m.hidden = !text; m.textContent = text || ""; m.className = "msg " + (bad ? "bad" : "ok"); }

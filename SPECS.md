@@ -22,7 +22,7 @@ Out of scope:
 Many servers limit the speed of each connection. A download manager opens several connections to the same file, and each asks for its own part with `Range: bytes=start-end`. The engine works like this:
 
 1. Probe: a `GET` with `Range: bytes=0-0`. A `206` with `Content-Range` gives the size and says ranges work. A `200` means no ranges, and the file comes over one connection.
-2. Split the file into N segments, one per connection (default 8, set per download, max 64).
+2. Split the file into N segments, one per connection (default 32, set per download, max 64).
 3. Each worker downloads its segment and writes it at its offset with `pwrite`.
 4. When a worker finishes, it takes the second half of the largest segment still running, if that half is above a minimum size (1 MiB). Fast connections end up doing more of the file, and the end of the download is not stuck on one slow connection.
 5. A failed connection retries its segment from where it stopped, with backoff. Too many failures in a row mark the download as failed.
@@ -53,7 +53,7 @@ What the step 0 spike found on the console (13.60, 1 Dec):
 
 - The payload sees no CA store. `sceHttpsGetCaList` answers "not found", also after raising the process's rights and leaving its jail, and every HTTPS host fails as "unknown CA" (ssl error `0x8095f00a`, detail `0x20`).
 - So the payload carries its own roots: the Mozilla root CA bundle, embedded at build time and loaded with `sceHttpsLoadCert` at start, as PEM, then as DER if PEM is refused or a certificate fails with PEM loaded. The log says how many roots were loaded and in which form. The page warns when none loaded.
-- If loading the roots fails, or a host still fails verification, the page offers a per-download option to skip verification, off by default. Skipping is an SSL callback (`sceHttpsSetSslCallback`) that returns 0: the spike saw it get past verification with github.com.
+- If loading the roots fails, or a host still fails verification, the page offers a per-download option to skip verification, on by default while no root store works (maintainer's choice, 1 Dec). Skipping is an SSL callback (`sceHttpsSetSslCallback`) that returns 0: the spike saw it get past verification with github.com.
 - Never call `sceHttpsDisableOption`: on the console it never returns, with any flags, and takes the process with it.
 - GitHub's responses failed with `0x80431073`, most likely "response header too large". Raise the limit with `sceHttpSetResponseHeaderMaxSize` (64 KB) on every template.
 - First test build (13.60, 1 Dec): `sceHttpsLoadCert` takes the 121 PEM roots (returns 0) and refuses DER (`0x8095f005`), yet an OVH host whose chain ends at ISRG Root X1 still failed as "unknown CA". The loaded roots are not used for verification. The shadPS4 emulator's `sceHttpsLoadCert` does not use them either. Open: `sceSslLoadRootCACert` exists in libSceSsl, signature unknown. Until then HTTPS works with "skip verification", which the page remembers.
@@ -146,7 +146,7 @@ Every test ELF costs the maintainer a trip to the console, so a build covers the
 1. First test build: the whole main path in one ELF.
    - Shell: start-up, single instance, log, start notification with the address, page on 8130, Media tab tile, `/api/log`, `/api/exit`.
    - HTTP client as "HTTP client" says: embedded roots, "skip verification" per download, 64 KB header limit, redirects followed and the final URL kept for the workers.
-   - Engine: probe, up to 64 connections (default 8), split rule, retries, connections the server refuses, resume from the state file, free space check, name from `Content-Disposition`. Pool usage and accepted connections in the log.
+   - Engine: probe, up to 64 connections (default 32), split rule, retries, connections the server refuses, resume from the state file, free space check, name from `Content-Disposition`. Pool usage and accepted connections in the log.
    - Queue: pause, resume, cancel (deletes the temporary files), retry, replace link.
    - Page: paste a link, pick a folder, choose connections; each download shows progress, current and average speed, time left, active connections and the error with its HTTP status. English and Portuguese, phone width, PS5 browser.
    - File manager: roots with free space, browse, new folder, rename, copy, cut, paste, delete with confirmation, jobs with progress and cancel.
@@ -163,5 +163,6 @@ Every test ELF costs the maintainer a trip to the console, so a build covers the
 - **2026-12-01: ProsperoMgr is a reference only.** Its behaviour guides the file manager; none of its code is copied.
 - **2026-12-01: HTTPS through the system libraries.** The PS5 already ships `libSceHttp` and `libSceSsl`, and the payload SDK has a sample that uses them, so no TLS library is vendored. Confirmed for TLS itself by the step 0 spike; the certificates are not (next decision).
 - **2026-12-01: embed the Mozilla root CA bundle** (maintainer's choice over accepting any certificate). The payload sees no CA store, so it loads its own roots with `sceHttpsLoadCert`. The bundle is MPL-2.0 data, listed in `docs/THIRD_PARTY.md` when it lands, and refreshed with each release.
+- **2026-12-01: 32 connections and "skip verification" by default** (maintainer). 32 connections reached 61.7 MB/s against 27.9 with 8; 64 added nothing. HTTPS does not work with verification on, so the box starts checked.
 - **2026-12-01: one HTTP/1.1 connection per worker,** never HTTP/2, so each segment gets its own TCP connection.
 - **2026-12-01: cancel always deletes the temporary files** (asked by the maintainer). A cancelled download leaves nothing behind; there is no "cancel but keep the part file" option.
