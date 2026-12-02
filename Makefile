@@ -3,8 +3,11 @@
 #   make        the PS5 payload (needs PS5_PAYLOAD_SDK)
 
 BUILD := build/host
+GEN := $(BUILD)/gen
 CC_HOST := clang
-HFLAGS := -std=c11 -Wall -Wextra -Werror -Wframe-larger-than=8192 -O1 -g -Isrc -D_DEFAULT_SOURCE
+HFLAGS := -std=c11 -Wall -Wextra -Werror -Wframe-larger-than=8192 -O1 -g -Isrc -I$(GEN) -D_DEFAULT_SOURCE
+
+CORE := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/dl.c
 
 .PHONY: all ps5 test clean
 
@@ -17,11 +20,18 @@ endif
 	$(MAKE) -f ps5.mk
 
 test:
-	@mkdir -p $(BUILD)
-	$(CC_HOST) $(HFLAGS) src/spike_parse.c tests/test_spike_parse.c -o $(BUILD)/test_spike_parse
-	./$(BUILD)/test_spike_parse
-	$(CC_HOST) $(HFLAGS) src/log.c src/spike_parse.c src/spike.c -lpthread -o $(BUILD)/spike_host
-	./$(BUILD)/spike_host
+	@mkdir -p $(GEN)
+	python3 tools/embed_web.py web/index.html $(GEN)/web_index.h HTML_INDEX
+	$(CC_HOST) $(HFLAGS) src/json.c src/http.c src/log.c tests/test_parse.c -lpthread -o $(BUILD)/test_parse
+	./$(BUILD)/test_parse
+	$(CC_HOST) $(HFLAGS) src/util.c src/log.c src/json.c src/fs.c tests/test_fs.c -lpthread -o $(BUILD)/test_fs
+	./$(BUILD)/test_fs > $(BUILD)/test_fs.out || (cat $(BUILD)/test_fs.out; false)
+	grep checks $(BUILD)/test_fs.out
+	$(CC_HOST) $(HFLAGS) $(CORE) tests/test_dl_local.c -lpthread -o $(BUILD)/test_dl_local
+	./$(BUILD)/test_dl_local > $(BUILD)/test_dl_local.out || (grep -E "FAIL|checks" $(BUILD)/test_dl_local.out; false)
+	grep checks $(BUILD)/test_dl_local.out
+	$(CC_HOST) $(HFLAGS) $(CORE) src/web.c src/launcher.c src/main.c -lpthread -o $(BUILD)/ps5dm_host
+	python3 tools/check_i18n.py
 
 clean:
 	rm -rf build
