@@ -5,7 +5,7 @@
 PS5 Download Manager runs as a payload on a jailbroken PS5. It downloads files from a pasted link straight to the console's storage, faster than a plain download by using several connections at once, and has a small file manager to put the files where they belong.
 
 In scope:
-- Direct HTTP and HTTPS links, with several connections per file when the server allows it. This includes file hosts whose direct link is made in the browser and carries a token, such as Vikingfile: the user solves the captcha on a PC or phone and pastes the direct link.
+- Direct HTTP and HTTPS links, with several connections per file when the server allows it. This includes file hosts whose direct link is made in the browser and carries a token: the user solves the captcha on a PC or phone and pastes the direct link.
 - A queue: pause, resume, cancel, retry, and replace the link of a paused or failed download (host tokens expire). Downloads survive a payload restart and rest mode.
 - A file manager inside the allowed roots: browse, new folder, rename, copy, move, paste, delete.
 - A page on port 8130, also reachable from a Media tab tile, usable from a phone, a PC or the PS5 browser.
@@ -27,7 +27,7 @@ Many servers limit the speed of each connection. A download manager opens severa
 4. When a worker finishes, it takes the second half of the largest segment still running, if that half is above a minimum size (1 MiB). Fast connections end up doing more of the file, and the end of the download is not stuck on one slow connection.
 5. A failed connection retries its segment from where it stopped, with backoff. Too many failures in a row mark the download as failed.
 6. Servers that limit connections per client (file hosts do) answer the extra ones with `403`, `429` or `503`, or cut them. Then the download goes on with the connections that work, their segments taken over by the split rule, and the page and log show how many the server accepted. The download only fails when no connection works.
-7. Before starting, the free space of the target drive must hold the whole file. Files above 4 GB are normal (the Vikingfile test file is 25.69 GB).
+7. Before starting, the free space of the target drive must hold the whole file. Files above 4 GB are normal (the test file is 25.69 GB).
 
 HTTP/2 multiplexes requests over one TCP connection, which brings back the per-connection limit. Every worker uses its own HTTP/1.1 connection.
 
@@ -57,7 +57,7 @@ What the step 0 spike found on the console (13.60, 1 Dec):
 - Never call `sceHttpsDisableOption`: on the console it never returns, with any flags, and takes the process with it.
 - GitHub's responses failed with `0x80431073`, most likely "response header too large". Raise the limit with `sceHttpSetResponseHeaderMaxSize` (64 KB) on every template.
 - First test build (13.60, 1 Dec): `sceHttpsLoadCert` takes the 121 PEM roots (returns 0) and refuses DER (`0x8095f005`), yet an OVH host whose chain ends at ISRG Root X1 still failed as "unknown CA". The loaded roots are not used for verification. The shadPS4 emulator's `sceHttpsLoadCert` does not use them either. Open: `sceSslLoadRootCACert` exists in libSceSsl, signature unknown. Until then HTTPS works with "skip verification", which the page remembers.
-- Same test, Vikingfile (OVH, 25.7 GB): 8 connections 6.1 MB/s, 16 connections 13.3 MB/s, the PC's browser about 33 MB/s. Speed grew with the number of connections, so each one was held near 0.9 MB/s: the PS5's 64 KB receive buffer. The payload now raises the receive buffer of its connected sockets to 512 KB (the most the PS5 grants, per ps5-patchdl on 13.60) and writes to disk in 1 MiB blocks; up to 32 connections. HTTP pool used 150 KB and SSL pool 1.2 MB at 16 connections.
+- Same test, a file host (OVH, 25.7 GB): 8 connections 6.1 MB/s, 16 connections 13.3 MB/s, the PC's browser about 33 MB/s. Speed grew with the number of connections, so each one was held near 0.9 MB/s: the PS5's 64 KB receive buffer. The payload now raises the receive buffer of its connected sockets to 512 KB (the most the PS5 grants, per ps5-patchdl on 13.60) and writes to disk in 1 MiB blocks; up to 32 connections. HTTP pool used 150 KB and SSL pool 1.2 MB at 16 connections.
 - Not measured, because the spike never got past the first URL: whether `Range` survives redirects, how many connections the library holds, the pool sizes, and the speed. Step 3 measures them with the real engine and logs pool usage; there is no second spike.
 
 ### Files on disk
@@ -128,7 +128,7 @@ Reference for speed on the PS5, measured from `/api/state` on the same file and 
 
 | File and host | Link | Connections | MB/s | Measured |
 |---|---|---|---|---|
-| PPSA99180.ffpkg, 25.7 GB, Vikingfile (OVH S3) | maintainer's, PS5 13.60 | 8 / 16 | 6.1 / 13.3 | b3, 64 KB receive buffer, 1 Dec |
+| 25.7 GB file, a file host (OVH S3) | maintainer's, PS5 13.60 | 8 / 16 | 6.1 / 13.3 | b3, 64 KB receive buffer, 1 Dec |
 | same | same | 8 / 32 | 27.9 / 61.7 | b4, 512 KB receive buffer, 1 MiB writes, 1 Dec |
 | same, the PC's browser (Brave) | same | browser | about 33 | 1 Dec |
 
@@ -152,7 +152,7 @@ Every test ELF costs the maintainer a trip to the console, so a build covers the
    - File manager: roots with free space, browse, new folder, rename, copy, cut, paste, delete with confirmation, jobs with progress and cancel.
    - Notifications: started, download finished, download failed.
    - Before handing it over: the gate, the engine against the local test server (no ranges, cut connections, refused extra connections, slow connections, a changed file), and the page in the browser pane with the mock server.
-   - The maintainer's test: a direct Vikingfile link (25.69 GB) and a GitHub release asset, both to `/data`; speed with 1 connection against the default; then move the file and delete something in the file manager.
+   - The maintainer's test: a direct file host link (25.69 GB) and a GitHub release asset, both to `/data`; speed with 1 connection against the default; then move the file and delete something in the file manager.
    - Built on 1 Dec as `PS5-Download-Manager-b3-test-main-path.elf` (branch `feat/main-path`). Checked on the PC: the gate, and the real host build serving the page with a 300 MB download over 8 connections, pause, new link, cancel, cut, paste and delete. Waiting for the PS5.
 2. Fixes from that test, in as few builds as possible. Fill the speed table in "Tests".
 3. Polish and release: settings, README with screenshots, first release.
