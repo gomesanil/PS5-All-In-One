@@ -119,7 +119,7 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
       <div class="row" style="margin-top:4px">
         <div class="grow">
           <label for="conns" data-t="connections"></label>
-          <select id="conns"><option>1</option><option>2</option><option>4</option><option selected>8</option><option>16</option></select>
+          <select id="conns"><option>1</option><option>2</option><option>4</option><option selected>8</option><option>16</option><option>32</option></select>
         </div>
       </div>
       <label class="check"><input type="checkbox" id="insecure"><span data-t="insecure"></span></label>
@@ -367,6 +367,8 @@ function showFolder() { $("dl-folder").textContent = dlFolder; }
 const savedConns = store("ps5dm.conns");
 if (savedConns) $("conns").value = savedConns;
 $("conns").onchange = function () { store("ps5dm.conns", $("conns").value); };
+$("insecure").checked = store("ps5dm.insecure") === "1";
+$("insecure").onchange = function () { store("ps5dm.insecure", $("insecure").checked ? "1" : "0"); };
 
 function addMsg(text, bad) { const m = $("add-msg"); m.hidden = !text; m.textContent = text || ""; m.className = "msg " + (bad ? "bad" : "ok"); }
 $("start").onclick = async function () {
@@ -376,7 +378,7 @@ $("start").onclick = async function () {
   $("start").disabled = true;
   try {
     await api("POST", "/api/downloads", { url: url, dir: dlFolder, connections: parseInt($("conns").value, 10), insecure: $("insecure").checked });
-    $("url").value = ""; $("insecure").checked = false;
+    $("url").value = "";
     addMsg(t("added"), false);
     setTimeout(function () { addMsg(""); }, 3000);
     poll();
