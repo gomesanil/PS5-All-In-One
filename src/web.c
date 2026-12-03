@@ -1,11 +1,14 @@
 #include "web.h"
+#include "catch.h"
 #include "dl.h"
+#include "exhistory.h"
 #include "extract.h"
 #include "fs.h"
 #include "history.h"
 #include "http.h"
 #include "json.h"
 #include "log.h"
+#include "pkg.h"
 #include "settings.h"
 #include "ui_text.h"
 #include "util.h"
@@ -124,6 +127,8 @@ static void send_state(int fd)
     settings_json(&b);
     jb_printf(&b, ",");
     fs_job_json(&b);
+    jb_printf(&b, ",");
+    catch_json(&b);
     jb_printf(&b, "}");
     respond_json(fd, 200, &b);
     jb_free(&b);
@@ -308,6 +313,45 @@ static void api_fs(int fd, const char *method, const char *rest, const char *que
     jb_free(&b);
 }
 
+static void api_pkg(int fd, const char *method, const char *rest, const char *body)
+{
+    char err[192] = "", path[FS_PATH_MAX];
+    if (!rest[0] && !strcmp(method, "GET")) {
+        jb_t b;
+        jb_init(&b);
+        pkg_json(&b);
+        respond_json(fd, 200, &b);
+        jb_free(&b);
+    } else if (!strcmp(method, "DELETE")) {
+        respond_result(fd, pkg_remove(atoi(rest)), "the PS5 is installing it");
+    } else if (strcmp(method, "POST") != 0) {
+        respond(fd, 400, "text/plain", NULL, "use POST", 8);
+    } else if (!strcmp(rest, "install")) {
+        int ok = json_str(body, "path", path, sizeof(path)) && pkg_install(path, err, sizeof(err));
+        respond_result(fd, ok, err[0] ? err : "path is required");
+    } else if (!strcmp(rest, "scan")) {
+        pkg_scan();
+        respond_result(fd, 1, NULL);
+    } else {
+        respond(fd, 404, "text/plain", NULL, "not found", 9);
+    }
+}
+
+static void api_catch(int fd, const char *rest, const char *body)
+{
+    char err[192] = "";
+    if (!rest[0]) {
+        respond_result(fd, catch_start((int)json_num(body, "download", 0), g_web.port, err, sizeof(err)), err);
+    } else if (!strcmp(rest, "/pick")) {
+        respond_result(fd, catch_pick((int)json_num(body, "file", -1), err, sizeof(err)), err);
+    } else if (!strcmp(rest, "/cancel")) {
+        catch_cancel();
+        respond_result(fd, 1, NULL);
+    } else {
+        respond(fd, 404, "text/plain", NULL, "not found", 9);
+    }
+}
+
 /* Reads the request: head, then a body of Content-Length bytes. Returns the head length or 0. */
 static size_t read_request(int fd, char *head, char **body)
 {
@@ -401,6 +445,18 @@ static void handle(int fd)
         jb_free(&b);
     } else if (!strncmp(target, "/api/history/", 13) && !strcmp(method, "DELETE")) {
         respond_result(fd, history_remove(atoi(target + 13)), "no such record");
+    } else if (!strcmp(target, "/api/extractions")) {
+        jb_t b;
+        jb_init(&b);
+        exhist_json(&b);
+        respond_json(fd, 200, &b);
+        jb_free(&b);
+    } else if (!strncmp(target, "/api/extractions/", 17) && !strcmp(method, "DELETE")) {
+        respond_result(fd, exhist_remove(atoi(target + 17)), "no such record");
+    } else if (!strncmp(target, "/api/pkg", 8) && (target[8] == 0 || target[8] == '/')) {
+        api_pkg(fd, method, target[8] ? target + 9 : "", body);
+    } else if (!strncmp(target, "/api/catch", 10) && !strcmp(method, "POST")) {
+        api_catch(fd, target + 10, body);
     } else if (!strncmp(target, "/api/fs/", 8)) {
         api_fs(fd, method, target + 8, query, body);
     } else if (!strcmp(target, "/api/settings") && !strcmp(method, "POST")) {

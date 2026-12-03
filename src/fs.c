@@ -263,7 +263,7 @@ int fs_rename(const char *path, const char *name, char *err, size_t errn)
         return 0;
     }
     if (busy(src)) {
-        snprintf(err, errn, "a download is writing there");
+        snprintf(err, errn, "a download or an installation is using it");
         return 0;
     }
     snprintf(dst, sizeof(dst), "%.*s/%s", (int)(strrchr(src, '/') - src), src, name);
@@ -550,7 +550,7 @@ static int job_start(int op, const char *const *paths, int n, const char *to, ch
             return 0;
         }
         if (op != JOB_COPY && busy(resolved)) {
-            snprintf(err, errn, "a download is writing in %s", resolved);
+            snprintf(err, errn, "a download or an installation is using %s", resolved);
             return 0;
         }
         if (op != JOB_DELETE && inside(dir, resolved)) {
@@ -652,6 +652,14 @@ void fs_job_error(const char *code, const char *msg)
         snprintf(g_job.error, sizeof(g_job.error), "%s", msg);
         snprintf(g_job.code, sizeof(g_job.code), "%s", code);
     }
+    pthread_mutex_unlock(&g_job.lock);
+}
+
+void fs_job_failure(char *code, size_t coden, char *msg, size_t msgn)
+{
+    pthread_mutex_lock(&g_job.lock);
+    snprintf(code, coden, "%s", g_job.code);
+    snprintf(msg, msgn, "%s", g_job.error);
     pthread_mutex_unlock(&g_job.lock);
 }
 

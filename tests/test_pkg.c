@@ -1,0 +1,212 @@
+/* Packages: what they say about themselves, the order they are installed in, and the history of
+ * extractions, on a temporary folder */
+#include "exhistory.h"
+#include "fs.h"
+#include "pkg.h"
+#include "util.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static int g_checks, g_failures;
+static char g_root[256];
+
+static void check(int ok, const char *what)
+{
+    g_checks++;
+    if (!ok) {
+        g_failures++;
+        printf("FAIL: %s\n", what);
+    }
+}
+
+static void be32(unsigned char *p, unsigned v)
+{
+    p[0] = (unsigned char)(v >> 24);
+    p[1] = (unsigned char)(v >> 16);
+    p[2] = (unsigned char)(v >> 8);
+    p[3] = (unsigned char)v;
+}
+
+static void le(unsigned char *p, unsigned v, int n)
+{
+    for (int i = 0; i < n; i++) p[i] = (unsigned char)(v >> (8 * i));
+}
+
+/* A PS4 package with a param.sfo holding TITLE and CATEGORY */
+static void make_ps4(const char *path, const char *title, const char *category)
+{
+    static unsigned char f[0x800];
+    memset(f, 0, sizeof(f));
+    memcpy(f, "\x7f" "CNT", 4);
+    be32(f + 0x10, 1);
+    be32(f + 0x18, 0x100);
+    memcpy(f + 0x40, "UP0000-CUSA12345_00-TESTTESTTESTTEST", 36);
+    be32(f + 0x100, 0x1000);
+    be32(f + 0x110, 0x200);
+    be32(f + 0x114, 0x100);
+    unsigned char *s = f + 0x200;
+    memcpy(s, "\0PSF", 4);
+    le(s + 8, 0x40, 4);
+    le(s + 12, 0x60, 4);
+    le(s + 16, 2, 4);
+    memcpy(s + 0x40, "TITLE\0CATEGORY", 15);
+    le(s + 20, 0, 2);
+    le(s + 24, (unsigned)strlen(title) + 1, 4);
+    le(s + 32, 0, 4);
+    le(s + 36, 6, 2);
+    le(s + 40, 3, 4);
+    le(s + 48, 0x40, 4);
+    memcpy(s + 0x60, title, strlen(title));
+    memcpy(s + 0xa0, category, 2);
+    FILE *o = fopen(path, "wb");
+    if (o) {
+        fwrite(f, 1, sizeof(f), o);
+        fclose(o);
+    }
+}
+
+/* A PS5 package: the wrapper, then the header with a param.json */
+static void make_ps5(const char *path)
+{
+    static unsigned char f[0x2000];
+    const char *json = "{\"titleId\":\"PPSA00001\",\"contentVersion\":\"01.002.000\",\"applicationDrmType\":\"standard\","
+                       "\"localizedParameters\":{\"en-US\":{\"titleName\":\"My \\\"PS5\\\" Game\"}}}";
+    memset(f, 0, sizeof(f));
+    memcpy(f, "\x7f" "FIH", 4);
+    le(f + 0x58, 0x1000, 4);
+    unsigned char *c = f + 0x1000;
+    memcpy(c, "\x7f" "CNT", 4);
+    be32(c + 0x10, 1);
+    be32(c + 0x18, 0x100);
+    memcpy(c + 0x40, "UP0000-PPSA00001_00-TESTTESTTESTTEST", 36);
+    be32(c + 0x100, 0x2000);
+    be32(c + 0x110, 0x200);
+    be32(c + 0x114, (unsigned)strlen(json));
+    memcpy(c + 0x200, json, strlen(json));
+    FILE *o = fopen(path, "wb");
+    if (o) {
+        fwrite(f, 1, sizeof(f), o);
+        fclose(o);
+    }
+}
+
+static int says(void (*json)(jb_t *), const char *text)
+{
+    jb_t b;
+    jb_init(&b);
+    json(&b);
+    int found = strstr(b.buf, text) != NULL;
+    jb_free(&b);
+    return found;
+}
+
+static void test_pkg_read_tells_games_updates_and_dlc(void)
+{
+    /* arrange */
+    char p[400], err[200] = "";
+    pkg_info_t i;
+    snprintf(p, sizeof(p), "%s/a.pkg", g_root);
+    /* act and assert */
+    make_ps4(p, "My Game", "gd");
+    check(pkg_read(p, &i, err, sizeof(err)) && !strcmp(i.name, "My Game") && !strcmp(i.kind, "game") && !strcmp(i.title_id, "CUSA12345"), "a PS4 game");
+    make_ps4(p, "My Game", "gp");
+    check(pkg_read(p, &i, err, sizeof(err)) && !strcmp(i.kind, "update"), "a PS4 update");
+    make_ps4(p, "My Game", "ac");
+    check(pkg_read(p, &i, err, sizeof(err)) && !strcmp(i.kind, "dlc"), "a PS4 DLC");
+    make_ps5(p);
+    check(pkg_read(p, &i, err, sizeof(err)) && !strcmp(i.name, "My \"PS5\" Game") && !strcmp(i.title_id, "PPSA00001") &&
+          !strcmp(i.version, "01.002.000") && !strcmp(i.kind, "game"), "a PS5 game");
+    FILE *f = fopen(p, "wb");
+    if (f) {
+        fprintf(f, "<!doctype html><html>not a package</html>");
+        fclose(f);
+    }
+    check(!pkg_read(p, &i, err, sizeof(err)) && err[0], "a web page saved as .pkg is refused");
+    check(!pkg_install("/etc/passwd", err, sizeof(err)), "a file outside the drives is refused");
+    unlink(p);
+}
+
+static void test_pkg_install_game_goes_before_its_update(void)
+{
+    /* arrange */
+    char game[400], update[400], err[200] = "";
+    snprintf(game, sizeof(game), "%s/game.pkg", g_root);
+    snprintf(update, sizeof(update), "%s/update.pkg", g_root);
+    make_ps4(game, "The Game", "gd");
+    make_ps4(update, "The Update", "gp");
+    pkg_init(g_root);
+    /* act */
+    pkg_scan();
+    for (int i = 0; i < 100 && says(pkg_json, "\"scanning\":true"); i++) sleep_ms(20);
+    check(says(pkg_json, "game.pkg") && says(pkg_json, "The Update"), "the scan finds the packages");
+    pkg_stop();
+    int ok = pkg_install(update, err, sizeof(err)) && pkg_install(game, err, sizeof(err));
+    check(ok && !pkg_install(game, err, sizeof(err)), "a package is queued once");
+    pkg_init(g_root);
+    check(pkg_busy_path(game) && pkg_busy_path(g_root) && !pkg_busy_path("/elsewhere"), "what is being installed stays where it is");
+    int game_first = 0;
+    for (int i = 0; i < 400 && pkg_is_active(); i++) {
+        sleep_ms(100);
+        game_first |= says(pkg_json, "\"id\":2,\"state\":\"done\"") && !says(pkg_json, "\"id\":1,\"state\":\"done\"");
+    }
+    /* assert */
+    check(game_first, "the game goes first, though its update was asked for before");
+    check(says(pkg_json, "\"id\":1,\"state\":\"done\"") && says(pkg_json, "\"id\":2,\"state\":\"done\""), "both end installed");
+    check(!pkg_busy_path(game), "and are free again");
+    pkg_stop();
+    pkg_init(g_root);
+    check(says(pkg_json, "\"id\":2,\"state\":\"done\"") && pkg_remove(2) && !says(pkg_json, "\"id\":2"), "the list survives a restart");
+    pkg_stop();
+}
+
+static void test_exhistory_follows_the_files(void)
+{
+    /* arrange */
+    char out[400], pkg[500], moved[400], arc[400];
+    static char names[EXHIST_PKGS][EXHIST_NAME];
+    snprintf(out, sizeof(out), "%s/out", g_root);
+    snprintf(moved, sizeof(moved), "%s/moved", g_root);
+    snprintf(pkg, sizeof(pkg), "%s/inner.pkg", out);
+    snprintf(arc, sizeof(arc), "%s/game.rar", g_root);
+    mkdir(out, 0777);
+    make_ps4(pkg, "Inner", "gd");
+    snprintf(names[0], EXHIST_NAME, "inner.pkg");
+    snprintf(names[1], EXHIST_NAME, "not-there.pkg");
+    exhist_init(g_root);
+    /* act */
+    exhist_t e = { arc, out, "done", "", "", names, 2 };
+    exhist_add(&e);
+    exhist_t bad = { arc, g_root, "failed", "damaged", "damaged: x", names, 0 };
+    exhist_add(&bad);
+    /* assert */
+    check(says(exhist_json, "\"name\":\"game.rar\"") && says(exhist_json, "/out/inner.pkg\"]") && !says(exhist_json, "not-there"),
+          "the packages still there are listed");
+    check(says(exhist_json, "\"code\":\"damaged\""), "a failure says why");
+    rename(out, moved);
+    exhist_path_changed(out, moved);
+    exhist_init(g_root);
+    check(says(exhist_json, "/moved/inner.pkg") && !says(exhist_json, "/out"), "a move is followed, also after a restart");
+    exhist_path_changed(moved, NULL);
+    check(says(exhist_json, "\"state\":\"deleted\""), "a deletion too");
+    check(exhist_remove(1) && !exhist_remove(1) && !says(exhist_json, "\"id\":1,"), "a record can be dropped");
+}
+
+int main(void)
+{
+    char tmpl[] = "/tmp/ps5dm-pkg-XXXXXX", cmd[300];
+    if (!mkdtemp(tmpl)) return 1;
+    snprintf(g_root, sizeof(g_root), "%s", tmpl);
+    const char *roots[] = { g_root };
+    fs_set_roots(roots, 1);
+    test_pkg_read_tells_games_updates_and_dlc();
+    test_pkg_install_game_goes_before_its_update();
+    test_exhistory_follows_the_files();
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
+    int r = system(cmd);
+    printf("test_pkg: %d checks, %d failures\n", g_checks, g_failures);
+    return g_failures != 0 || r != 0;
+}

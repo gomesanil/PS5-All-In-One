@@ -7,7 +7,7 @@ GEN := $(BUILD)/gen
 CC_HOST := clang
 HFLAGS := -std=c11 -Wall -Wextra -Werror -Wframe-larger-than=8192 -O1 -g -Isrc -I$(GEN) -D_DEFAULT_SOURCE
 
-CORE := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/history.c src/settings.c src/resolve.c src/dl.c
+CORE := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/history.c src/exhistory.c src/settings.c src/resolve.c src/dl.c
 
 .PHONY: all ps5 test clean
 
@@ -38,12 +38,16 @@ test: $(DEPS_O)
 	$(CC_HOST) $(HFLAGS) $(CORE) tests/test_dl_local.c -lpthread -o $(BUILD)/test_dl_local
 	./$(BUILD)/test_dl_local > $(BUILD)/test_dl_local.out || (grep -E "FAIL|checks" $(BUILD)/test_dl_local.out; false)
 	grep checks $(BUILD)/test_dl_local.out
-	$(CC_HOST) $(HFLAGS) $(HDEPS) $(CORE) $(ARC) src/web.c src/launcher.c src/main.c $(DEPS_O) -lpthread -o $(BUILD)/ps5dm_host
-	$(CC_HOST) $(HFLAGS) $(HDEPS) src/util.c src/log.c src/json.c src/ui_text.c src/fs.c $(ARC) tests/test_extract.c $(DEPS_O) -lpthread -o $(BUILD)/test_extract
+	$(CC_HOST) $(HFLAGS) $(HDEPS) $(CORE) $(ARC) src/pkg.c src/catch.c src/web.c src/launcher.c src/main.c $(DEPS_O) -lpthread -o $(BUILD)/ps5dm_host
+	$(CC_HOST) $(HFLAGS) $(HDEPS) src/util.c src/log.c src/json.c src/ui_text.c src/fs.c src/exhistory.c $(ARC) tests/test_extract.c $(DEPS_O) -lpthread -o $(BUILD)/test_extract
 	./$(BUILD)/test_extract tests/archives > $(BUILD)/test_extract.out || (grep -E "FAIL|checks" $(BUILD)/test_extract.out; false)
 	grep checks $(BUILD)/test_extract.out
 	$(CC_HOST) $(HFLAGS) src/util.c src/log.c src/json.c src/fs.c src/settings.c tests/test_settings.c -lpthread -o $(BUILD)/test_settings
 	./$(BUILD)/test_settings
+	$(CC_HOST) $(HFLAGS) $(CORE) src/pkg.c tests/test_pkg.c -lpthread -o $(BUILD)/test_pkg
+	./$(BUILD)/test_pkg
+	$(CC_HOST) $(HFLAGS) $(CORE) src/catch.c tests/test_catch.c -lpthread -o $(BUILD)/test_catch
+	./$(BUILD)/test_catch
 	@if command -v node > /dev/null; then node tests/test_curl.js; else echo 'test_curl: skipped, no node here'; fi
 	python3 tools/check_i18n.py
 

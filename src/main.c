@@ -1,9 +1,12 @@
+#include "catch.h"
 #include "dl.h"
+#include "exhistory.h"
 #include "fs.h"
 #include "history.h"
 #include "http.h"
 #include "launcher.h"
 #include "log.h"
+#include "pkg.h"
 #include "settings.h"
 #include "ui_text.h"
 #include "util.h"
@@ -172,6 +175,14 @@ static void path_changed(const char *from, const char *to)
 {
     history_path_changed(from, to);
     settings_path_changed(from, to);
+    exhist_path_changed(from, to);
+    pkg_path_changed(from, to);
+}
+
+/* What a download writes and what the PS5 is installing stay where they are */
+static int busy_path(const char *path)
+{
+    return dl_busy_path(path) || pkg_busy_path(path);
 }
 
 int main(void)
@@ -206,11 +217,13 @@ int main(void)
     log_step("starting HTTP");
     if (!http_init()) log_line("main: the HTTP library did not start: downloads will fail");
     log_step("starting downloads");
-    fs_set_busy_check(dl_busy_path);
+    fs_set_busy_check(busy_path);
     fs_set_changed(path_changed);
     settings_init(STATE_DIR);
     history_init(STATE_DIR);
+    exhist_init(STATE_DIR);
     if (!dl_init(STATE_DIR)) log_line("main: the download queue did not start");
+    if (!pkg_init(STATE_DIR)) log_line("main: the package installer did not start");
     log_step("starting the page");
     if (!web_init(PSDM_PORT, LOG_PATH)) log_line("main: the page did not start");
     log_step("installing the tile");
@@ -230,7 +243,7 @@ int main(void)
         /* A loop that ticks every 250 ms going silent for seconds means the console slept */
         if (now - last > GAP_MS) log_line("main: the loop stood still for %lld ms (rest mode?)", now - last);
         last = now;
-        if (now - awake >= AWAKE_MS && (dl_is_active() || fs_job_running())) {
+        if (now - awake >= AWAKE_MS && (dl_is_active() || fs_job_running() || pkg_is_active() || catch_is_active())) {
             awake = now;
             keep_awake();
         }
@@ -238,8 +251,10 @@ int main(void)
 
     log_step("stopping");
     log_line("main: shutting down");
+    catch_stop();
     dl_stop();
     fs_stop();
+    pkg_stop();
     web_cleanup();
     unlink(PID_FILE);
     notify_ps5("%s", ui_text(UI_STOPPED));

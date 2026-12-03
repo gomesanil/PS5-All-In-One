@@ -11,6 +11,9 @@ typedef enum {
     UI_DL_FAILED,    /* %s file name */
     UI_EXTRACT_DONE, /* %s file name */
     UI_EXTRACT_FAILED,  /* %s file name */
+    UI_PKG_DONE,     /* %s game or file name */
+    UI_PKG_FAILED,   /* %s game or file name */
+    UI_CATCH_ADDED,  /* %s file name */
     UI_STOPPED,
     UI_CRASH,        /* %d signal */
     UI_COUNT

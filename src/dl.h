@@ -32,6 +32,9 @@ int dl_retry(int id, int insecure);
  * if the link is on the same host. Returns 1, or 0 with err set. */
 int dl_set_url(int id, const char *url, const http_opts_t *opts, char *err, size_t errn);
 
+/* The link of a paused or failed download, and whether it takes any certificate. Returns 1 if there is one. */
+int dl_get_url(int id, char *url, size_t n, int *insecure);
+
 /* Cancels a download and deletes its temporary files; a finished one only leaves the list. */
 int dl_remove(int id);
 

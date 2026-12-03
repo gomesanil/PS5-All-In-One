@@ -75,8 +75,9 @@ void fs_job_add(long long n);
 void fs_job_current(const char *path);
 int fs_job_cancelled(void);
 void fs_job_error(const char *code, const char *msg);
+void fs_job_failure(char *code, size_t coden, char *msg, size_t msgn);
 
-/* 1 when a download is writing path. */
+/* 1 when a download is writing path or the PS5 is installing from it. */
 int fs_path_busy(const char *path);
 
 /* 1 when path is on a FAT32 drive. */

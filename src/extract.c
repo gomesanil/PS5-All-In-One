@@ -1,5 +1,6 @@
 #include "extract.h"
 #include "arc.h"
+#include "exhistory.h"
 #include "fs.h"
 #include "log.h"
 #include "ui_text.h"
@@ -33,6 +34,9 @@ static struct {
     char path[FS_PATH_MAX], to[FS_PATH_MAX], password[256];
     int subfolder, delete_after;
 } g_req;
+
+static char g_pkg[EXHIST_PKGS][EXHIST_NAME];  /* packages that came out, inside the folder */
+static int g_npkg;
 
 static int g_asks_password;    /* the page asks for it: not a failure to notify about */
 
@@ -334,6 +338,23 @@ static __attribute__((noinline)) int move_out(const char *tmp)
     return ok;
 }
 
+static void note_pkg(const char *inner)
+{
+    const char *dot = strrchr(inner, '.');
+    if (!dot || (strcasecmp(dot, ".pkg") && strcasecmp(dot, ".fpkg"))) return;
+    if (g_npkg < EXHIST_PKGS && strlen(inner) < EXHIST_NAME) snprintf(g_pkg[g_npkg++], EXHIST_NAME, "%s", inner);
+}
+
+/* One that only waits for its password is not an extraction that ended */
+static void record(int ok, const char *out)
+{
+    char code[20], error[192];
+    if (!ok && g_asks_password) return;
+    fs_job_failure(code, sizeof(code), error, sizeof(error));
+    exhist_t e = { g_req.path, out, ok ? "done" : fs_job_cancelled() ? "cancelled" : "failed", code, error, g_pkg, ok ? g_npkg : 0 };
+    exhist_add(&e);
+}
+
 static __attribute__((noinline)) int run(arc_t *a, const char *tmp)
 {
     char msg[192], path[OUT_MAX], name[300], top[256] = "";
@@ -457,6 +478,7 @@ static __attribute__((noinline)) int run(arc_t *a, const char *tmp)
             fs_job_error("damaged", msg);
             ok = 0;
         }
+        if (ok) note_pkg(path + strlen(tmp) + 1);
     }
     /* A packed tar ends before its file does: the checksum is at the very end */
     const void *rest;
@@ -502,10 +524,14 @@ static int job(void)
     int code, known, ok = 0;
     fs_job_current(g_req.path);
     g_asks_password = 0;
+    g_npkg = 0;
+    snprintf(final, sizeof(final), "%s", g_req.to);
     arc_t *a = arc_open(g_req.path, g_req.password, &code, err, sizeof(err));
     if (!a) {
         fs_job_error(codes[code], code == ARC_NEED_PASSWORD ? "password needed" : code == ARC_WRONG_PASSWORD ? "wrong password" : err);
         if (code != ARC_NEED_PASSWORD && code != ARC_WRONG_PASSWORD) notify_ps5(ui_text(UI_EXTRACT_FAILED), strrchr(g_req.path, '/') + 1);
+        g_asks_password = code == ARC_NEED_PASSWORD || code == ARC_WRONG_PASSWORD;
+        record(0, final);
         wipe_password();
         return 0;
     }
@@ -554,6 +580,7 @@ static int job(void)
 out:
     if (!fs_job_cancelled() && !g_asks_password)
         notify_ps5(ui_text(ok ? UI_EXTRACT_DONE : UI_EXTRACT_FAILED), strrchr(g_req.path, '/') + 1);
+    record(ok, final);
     arc_close(a);
     wipe_password();
     return ok;

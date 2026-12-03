@@ -1113,6 +1113,19 @@ int dl_set_url(int id, const char *url, const http_opts_t *opts, char *err, size
     return 1;
 }
 
+int dl_get_url(int id, char *url, size_t n, int *insecure)
+{
+    pthread_mutex_lock(&g_lock);
+    dl_t *d = find(id);
+    int ok = d && (d->state == ST_FAILED || d->state == ST_PAUSED);
+    if (ok) {
+        snprintf(url, n, "%s", d->url);
+        *insecure = d->insecure;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
 int dl_is_active(void)
 {
     int active = 0;
