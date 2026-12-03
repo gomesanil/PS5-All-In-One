@@ -111,6 +111,17 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
 .phone p { margin: 0; color: var(--mute); }
 .phone .addr { font-family: ui-monospace, Consolas, monospace; color: var(--ink); font-weight: 700; word-break: break-all; margin-top: 6px; }
 @media (max-width: 640px) { .phone { display: none !important; } }
+.phone ol { margin: 0 0 14px; padding-left: 1.4em; }
+.phone .or { font-size: 1.15em; }
+.phone .ok { margin-top: 12px; color: var(--ok); font-weight: 700; }
+.tv .phone { gap: 32px; padding: 26px; display: flex !important; }
+.tv .phone[hidden] { display: none !important; }
+.tv .phone .qr { width: 300px; height: 300px; padding: 10px; }
+.tv .phone h2 { font-size: 1.6em; margin-bottom: 14px; }
+.tv .phone ol { font-size: 1.15em; line-height: 1.7; }
+.tv .phone .or { font-size: 1.25em; color: var(--ink); }
+.tv .phone .addr { display: block; font-size: 1.35em; color: var(--blue); }
+.by-hand { display: block; margin: 0 auto 14px; border: 0; background: transparent; color: var(--mute); font: inherit; font-size: .85em; padding: 8px 14px; cursor: pointer; }
 footer { text-align: center; }
 footer button { border: 0; background: transparent; color: var(--mute); font: inherit; font-size: .8em; padding: 8px 14px; cursor: pointer; }
 [hidden] { display: none !important; }
@@ -140,11 +151,13 @@ footer button { border: 0; background: transparent; color: var(--mute); font: in
       <div class="qr" id="qr" aria-hidden="true"></div>
       <div>
         <h2 data-t="phone_title"></h2>
-        <p data-t="phone_text"></p>
-        <p class="addr" id="phone-addr"></p>
+        <ol><li data-t="phone_1"></li><li data-t="phone_2"></li><li data-t="phone_3"></li></ol>
+        <p class="or"><span data-t="phone_or"></span> <span class="addr" id="phone-addr"></span></p>
+        <p class="ok" id="phone-on" data-t="phone_on" hidden></p>
       </div>
     </div>
-    <div class="card">
+    <button class="by-hand" id="by-hand" data-t="by_hand" hidden></button>
+    <div class="card" id="new-card">
       <h2 data-t="new_download"></h2>
       <label for="url" data-t="link"></label>
       <textarea id="url" rows="1" spellcheck="false" autocomplete="off" placeholder="https://vik1ngf1le.online/f/xxxxxx"></textarea>
@@ -275,8 +288,8 @@ const I18N = {
     pick_title: "Choose the folder", pick_this: "Use this folder", folder_set: "Downloads will go to {path}",
     exit: "Stop the payload", confirm_exit_t: "Stop PS5 Download Manager?", confirm_exit: "Running downloads are saved and resume on the next start.",
     yes_exit: "Stop", stopped: "The payload stopped. Send the ELF again to use it.", offline: "No answer from the PS5.",
-    phone_title: "Use it on your phone",
-    phone_text: "Point the phone's camera at the code, or type the address below. Paste the download link there: the PS5 downloads it and both screens show the progress.",
+    phone_title: "Paste the link on your phone", phone_1: "Point the phone's camera at the code.", phone_2: "Paste the link on the page that opens.",
+    phone_3: "Press Download. The PS5 does the rest.", phone_or: "or go to", phone_on: "✓ Phone connected. Paste the link there.", by_hand: "Type with the controller",
     history: "Download history", no_history: "Finished and cancelled downloads show up here.",
     h_done: "on the PS5", h_missing: "not found", h_deleted: "deleted", h_cancelled: "cancelled",
     move: "Move", delete_file: "Delete file", forget: "Remove from history",
@@ -340,8 +353,8 @@ const I18N = {
     pick_title: "Escolha a pasta", pick_this: "Usar esta pasta", folder_set: "Os downloads vão para {path}",
     exit: "Parar o payload", confirm_exit_t: "Parar o PS5 Download Manager?", confirm_exit: "Os downloads em andamento são salvos e continuam no próximo início.",
     yes_exit: "Parar", stopped: "O payload parou. Mande o ELF de novo para usar.", offline: "O PS5 não responde.",
-    phone_title: "Use no celular",
-    phone_text: "Aponte a câmera do celular para o código, ou digite o endereço abaixo. Cole o link do download por lá: o PS5 baixa e as duas telas mostram o progresso.",
+    phone_title: "Cole o link pelo celular", phone_1: "Aponte a câmera do celular para o código.", phone_2: "Cole o link na página que abrir.",
+    phone_3: "Aperte Baixar. O PS5 faz o resto.", phone_or: "ou acesse", phone_on: "✓ Celular conectado. Cole o link por lá.", by_hand: "Digitar com o controle",
     history: "Histórico de downloads", no_history: "Downloads concluídos e cancelados aparecem aqui.",
     h_done: "no PS5", h_missing: "não encontrado", h_deleted: "excluído", h_cancelled: "cancelado",
     move: "Mover", delete_file: "Excluir arquivo", forget: "Tirar do histórico",
@@ -585,15 +598,22 @@ function qrSvg(text) {
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (n + 2 * q) + " " + (n + 2 * q) +
     '" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="' + d + '" fill="#000"/></svg>';
 }
-let qrFor = "";
+/* On the TV the code is the main thing: the tile opens 127.0.0.1, which is only the PS5 itself */
+const TV = location.hostname === "127.0.0.1" || /PlayStation/.test(navigator.userAgent);
+document.body.classList.toggle("tv", TV); $("new-card").hidden = TV;
+let qrFor = "", byHand = false;
 function renderPhone() {
-  const addr = state && state.address;
+  const addr = state && state.address, hide = TV && !!addr && !byHand;
   $("phone-card").hidden = !addr;
+  $("phone-on").hidden = !TV || !state.phone;
+  $("new-card").hidden = hide;
+  $("by-hand").hidden = !hide;
   if (!addr || addr === qrFor) return;
   qrFor = addr;
   $("qr").innerHTML = qrSvg(addr);
-  $("phone-addr").textContent = addr;
+  $("phone-addr").textContent = addr.replace("http://", "");
 }
+$("by-hand").onclick = function () { byHand = true; renderPhone(); $("url").focus(); };
 
 /* ---------- modal ---------- */
 let modalDone = null;

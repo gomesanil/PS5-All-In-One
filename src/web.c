@@ -38,6 +38,7 @@ static struct {
     volatile int running, exit_asked;
     long long started;
     char log_path[200];
+    long long phone;            /* when a phone last asked for the state */
 } g_web = { .fd = -1 };
 
 static void write_all(int fd, const void *buf, size_t len)
@@ -112,14 +113,21 @@ static int query_get(const char *query, const char *key, char *out, size_t cap)
     return 0;
 }
 
-static void send_state(int fd)
+#define PHONE_MS 6000
+
+static void send_state(int fd, const char *head)
 {
+    char agent[256];
+    if (http_header(head, strlen(head), "User-Agent", agent, sizeof(agent)) &&
+        (strstr(agent, "iPhone") || strstr(agent, "Android") || strstr(agent, "Mobile")))
+        g_web.phone = now_ms();
     jb_t b;
     char ip[64] = "", address[96] = "";
     if (local_ipv4(ip, sizeof(ip))) snprintf(address, sizeof(address), "http://%s:%d", ip, g_web.port);
     jb_init(&b);
-    jb_printf(&b, "{\"version\":\"%s\",\"build\":%d,\"lang\":\"%s\",\"uptime\":%lld,\"roots_loaded\":%d,\"address\":", PSDM_VERSION,
-              PSDM_BUILD, ui_lang_code(), (now_ms() - g_web.started) / 1000, http_roots_loaded());
+    jb_printf(&b, "{\"version\":\"%s\",\"build\":%d,\"lang\":\"%s\",\"uptime\":%lld,\"roots_loaded\":%d,\"phone\":%s,\"address\":", PSDM_VERSION,
+              PSDM_BUILD, ui_lang_code(), (now_ms() - g_web.started) / 1000, http_roots_loaded(),
+              g_web.phone && now_ms() - g_web.phone < PHONE_MS ? "true" : "false");
     jb_str(&b, address);
     jb_printf(&b, ",");
     dl_state_json(&b);
@@ -432,7 +440,7 @@ static void handle(int fd)
     } else if (!strcmp(target, "/ping")) {
         respond(fd, 200, "text/plain", "Access-Control-Allow-Origin: *\r\n", "ps5dm-ok", 8);
     } else if (!strcmp(target, "/api/state")) {
-        send_state(fd);
+        send_state(fd, head);
     } else if (!strcmp(target, "/api/log")) {
         send_log(fd, query);
     } else if (!strncmp(target, "/api/downloads", 14) && (target[14] == 0 || target[14] == '/')) {

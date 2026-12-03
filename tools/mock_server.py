@@ -3,6 +3,7 @@
 
 Downloads progress by themselves; the file manager works on an in-memory tree.
 Usage: python tools/mock_server.py [port]   (default port 8130)
+http://localhost:8130 is the page of a phone or PC, http://127.0.0.1:8130 the one on the TV.
 """
 import json
 import sys
@@ -54,6 +55,7 @@ FOUND = [pkg("/data/homebrew/store.pkg", "Homebrew Store", "game", 48 * 1024 ** 
 INSTALLS = [dict(pkg("/mnt/usb0/backup/old.pkg", "Old Homebrew", "game", 3 * GB), id=1, state="failed", time=int(START), got=0, total=0,
                  code=0x80b21104, error="space")]
 SCANNED = False
+PHONE = 0
 EXTRACTIONS = [
     {"id": 2, "time": int(START), "state": "done", "code": "", "error": "", "name": "my-homebrew.zip", "out": "/data/homebrew",
      "pkgs": ["/data/homebrew/store.pkg", "/data/homebrew/store-update.pkg"]},
@@ -156,6 +158,7 @@ class H(BaseHTTPRequestHandler):
             return {}
 
     def do_GET(self):
+        global PHONE
         u = urlparse(self.path)
         q = parse_qs(u.query)
         with LOCK:
@@ -163,8 +166,10 @@ class H(BaseHTTPRequestHandler):
             if u.path in ("/", "/index.html"):
                 return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             if u.path == "/api/state":
+                if any(x in (self.headers.get("User-Agent") or "") for x in ("iPhone", "Android", "Mobile")):
+                    PHONE = time.time()
                 return self.send(200, {"version": "0.1.0", "build": 1, "lang": "pt", "uptime": int(time.time() - START),
-                                       "roots_loaded": 121, "address": f"http://192.168.100.14:{self.server.server_port}", "downloads": DOWNLOADS, "settings": SETTINGS, "catch": CATCH, "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
+                                       "roots_loaded": 121, "phone": time.time() - PHONE < 6, "address": f"http://192.168.100.14:{self.server.server_port}", "downloads": DOWNLOADS, "settings": SETTINGS, "catch": CATCH, "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
             if u.path == "/api/log":
                 text = "\n".join(LOG) + "\n"
                 return self.send(200, text, "text/plain", {"X-Log-Offset": str(len(text))})
