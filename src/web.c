@@ -255,7 +255,7 @@ static void api_downloads(int fd, const char *method, const char *rest, const ch
         respond_result(fd, dl_retry(id, json_get(body, "insecure") ? json_bool(body, "insecure", 0) : -1), NULL);
     } else if (!strcmp(action, "/url")) {
         int ok = json_str(body, "url", url, sizeof(url)) && read_opts(body, &opts, err, sizeof(err)) &&
-                 dl_set_url(id, url, opts, err, sizeof(err));
+                 dl_set_url(id, url, opts, 1, err, sizeof(err));
         respond_result(fd, ok, err[0] ? err : "url is required");
     } else {
         respond(fd, 404, "text/plain", NULL, "not found", 9);

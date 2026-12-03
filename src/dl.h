@@ -29,8 +29,12 @@ int dl_resume(int id);
 int dl_retry(int id, int insecure);
 
 /* A new link for a paused or failed download, which is then queued. Without opts it keeps the ones it has only
- * if the link is on the same host. Returns 1, or 0 with err set. */
-int dl_set_url(int id, const char *url, const http_opts_t *opts, char *err, size_t errn);
+ * if the link is on the same host. open is whether to open it if it is a page. Returns 1, or 0 with err set. */
+int dl_set_url(int id, const char *url, const http_opts_t *opts, int open, char *err, size_t errn);
+
+/* Called when a link the user just gave is a page: the download then is in the failed state, and the failure is
+ * only announced when open returns 0. */
+void dl_set_page_opener(int (*open)(int id));
 
 /* The link of a paused or failed download, and whether it takes any certificate. Returns 1 if there is one. */
 int dl_get_url(int id, char *url, size_t n, int *insecure);

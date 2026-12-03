@@ -185,6 +185,15 @@ static int busy_path(const char *path)
     return dl_busy_path(path) || pkg_busy_path(path);
 }
 
+/* A link of a page, just given by the user: the PS5's browser opens it */
+static int open_page(int id)
+{
+    char err[192] = "";
+    int ok = catch_start(id, PSDM_PORT, err, sizeof(err));
+    if (!ok) log_line("main: the page of download %d was not opened: %s", id, err);
+    return ok;
+}
+
 int main(void)
 {
     signal(SIGINT, on_signal);
@@ -222,6 +231,7 @@ int main(void)
     settings_init(STATE_DIR);
     history_init(STATE_DIR);
     exhist_init(STATE_DIR);
+    dl_set_page_opener(open_page);
     if (!dl_init(STATE_DIR)) log_line("main: the download queue did not start");
     if (!pkg_init(STATE_DIR)) log_line("main: the package installer did not start");
     log_step("starting the page");

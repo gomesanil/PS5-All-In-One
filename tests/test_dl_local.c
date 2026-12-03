@@ -517,16 +517,52 @@ static void test_dl_page_link_refused_keeps_part(void)
     wait_state(id, "paused");
     long long had = view(id).done;
     snprintf(url, sizeof(url), "http://127.0.0.1:%d/page", g_port);
-    dl_set_url(id, url, NULL, err, sizeof(err));
+    dl_set_url(id, url, NULL, 1, err, sizeof(err));
     v = wait_for(id, 0);
     check(!strcmp(v.state, "failed") && v.page && v.done == had && exists_in_dl("game.bin.part"), "page: what was downloaded is kept");
     server(1, 0, 0, 0);
     snprintf(url, sizeof(url), "http://127.0.0.1:%d/files/game.bin", g_port);
-    dl_set_url(id, url, NULL, err, sizeof(err));
+    dl_set_url(id, url, NULL, 1, err, sizeof(err));
     v = wait_for(id, 0);
     check(!strcmp(v.state, "done") && !v.page && file_matches("game.bin", 0) && S.sent < FILE_SIZE - had / 2, "page: the right link goes on from there");
     dl_remove(id);
     remove_file("game.bin");
+}
+
+static volatile int g_opened, g_open_count;
+
+static int note_open(int id)
+{
+    g_opened = id;
+    g_open_count++;
+    return 1;
+}
+
+static void test_dl_page_link_just_given_is_opened_once(void)
+{
+    /* arrange: one download runs, slowly */
+    char url[128], err[192];
+    dl_set_page_opener(note_open);
+    server(1, 0, 0, 4000);
+    int busy = add("/files/game.bin", 4);
+    wait_for(busy, FILE_SIZE / 10);
+    /* act */
+    int id = add("/page", 4);
+    view_t v = wait_for(id, 0);
+    /* assert */
+    check(!strcmp(v.state, "failed") && v.page && g_opened == id && g_open_count == 1, "open: a page is opened though another download runs");
+    check(!strcmp(view(busy).state, "running"), "open: which goes on");
+    dl_remove(busy);
+    for (int i = 0; i < 200 && exists_in_dl("game.bin.part"); i++) sleep_ms(50);
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/page?found", g_port);
+    dl_set_url(id, url, NULL, 0, err, sizeof(err));
+    v = wait_for(id, 0);
+    check(v.page && g_open_count == 1, "open: a link found by the payload itself is not");
+    dl_retry(id, -1);
+    wait_for(id, 0);
+    check(g_open_count == 2, "open: a retry by the user is");
+    dl_set_page_opener(NULL);
+    dl_remove(id);
 }
 
 static int queue_has(const char *text)
@@ -618,7 +654,7 @@ static void test_dl_headers_go_to_own_host_only(void)
     wait_state(id, "paused");
     server(1, 0, 0, 0);
     snprintf(url, sizeof(url), "http://localhost:%d/needs.bin", g_port);
-    dl_set_url(id, url, NULL, err, sizeof(err));
+    dl_set_url(id, url, NULL, 1, err, sizeof(err));
     v = wait_for(id, 0);
     check(!strcmp(v.state, "failed"), "headers: a new link on another host does not get them");
     dl_remove(id);
@@ -669,6 +705,7 @@ int main(void)
     test_dl_cancel_deletes_temporary_files();
     test_history_move_delete_cancel_follow_the_file();
     test_dl_page_link_refused_keeps_part();
+    test_dl_page_link_just_given_is_opened_once();
     test_dl_speed_limit_holds_and_comes_off();
     test_dl_headers_go_to_own_host_only();
     test_dl_add_outside_roots_refused();

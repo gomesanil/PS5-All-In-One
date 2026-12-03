@@ -475,7 +475,7 @@ static int take_file(const file_t *f, char *err, size_t errn)
     snprintf(page, sizeof(page), "%s", g_c.page);
     pthread_mutex_unlock(&g_lock);
     referer_for(page, f->url, &opts);
-    int ok = dl_set_url(id, f->url, &opts, err, errn);
+    int ok = dl_set_url(id, f->url, &opts, 0, err, errn);
     if (ok) notify_ps5(ui_text(UI_CATCH_ADDED), f->name[0] ? f->name : f->host);
     return ok;
 }
@@ -553,7 +553,7 @@ static void *watch(void *arg)
     return NULL;
 }
 
-int catch_start(int download, int port, char *err, size_t errn)
+static int start_locked(int download, int port, char *err, size_t errn)
 {
     static char url[HTTP_URL_MAX];
     const char *path;
@@ -590,6 +590,16 @@ int catch_start(int download, int port, char *err, size_t errn)
         snprintf(err, errn, "could not start");
     }
     return g_has_thread;
+}
+
+int catch_start(int download, int port, char *err, size_t errn)
+{
+    /* The page and a download that found out its link is a page may come together */
+    static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&one);
+    int ok = start_locked(download, port, err, errn);
+    pthread_mutex_unlock(&one);
+    return ok;
 }
 
 void catch_cancel(void)

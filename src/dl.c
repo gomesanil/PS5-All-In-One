@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,6 +66,8 @@ struct dl {
     char error[192];
     int cert_error;
     int page_error;             /* the link gave a web page, not a file */
+    int open;                   /* the user just gave this link: if it is a page, it is opened */
+    int looked;                 /* a queued link was already looked at */
     long long size;
     int ranges;
     char etag[128], lastmod[64];
@@ -91,6 +94,9 @@ static pthread_t g_sched;
 static pthread_t g_runner;
 static int g_runner_busy, g_runner_joinable;
 static dl_t *g_runner_dl;
+static pthread_t g_look;
+static int g_look_busy, g_look_joinable;
+static int (*g_open_page)(int id);
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -587,20 +593,35 @@ static int complete_locked(const dl_t *d)
     return 1;
 }
 
-static void fail(dl_t *d, const char *msg, int cert)
+/* name gets what to call it. Returns 1 when its page is to be opened. */
+static int fail_locked(dl_t *d, const char *msg, int cert, char *name, size_t n)
 {
-    char name[256];
-    pthread_mutex_lock(&g_lock);
+    int open = d->open && d->page_error && g_open_page;
     d->state = ST_FAILED;
     snprintf(d->error, sizeof(d->error), "%s", msg);
     d->cert_error = cert;
     d->speed = 0;
-    if (d->name[0]) snprintf(name, sizeof(name), "%s", d->name);
-    else host_of(d->url, name, sizeof(name));
+    d->open = 0;
+    if (d->name[0]) snprintf(name, n, "%s", d->name);
+    else host_of(d->url, name, n);
     g_dirty = 1;
+    return open;
+}
+
+/* Outside the lock: opening the page asks for the download's link */
+static void tell_failed(int id, const char *msg, const char *name, int open)
+{
+    log_line("dl %d: failed: %s", id, msg);
+    if (!open || !g_open_page(id)) notify_ps5(ui_text(UI_DL_FAILED), name);
+}
+
+static void fail(dl_t *d, const char *msg, int cert)
+{
+    char name[256];
+    pthread_mutex_lock(&g_lock);
+    int id = d->id, open = fail_locked(d, msg, cert, name, sizeof(name));
     pthread_mutex_unlock(&g_lock);
-    log_line("dl %d: failed: %s", d->id, msg);
-    notify_ps5(ui_text(UI_DL_FAILED), name);
+    tell_failed(id, msg, name, open);
 }
 
 /* A name for the file that is free in its folder and among the other downloads there */
@@ -660,6 +681,59 @@ static void finish_stopped(dl_t *d, int stop)
     log_line("dl %d: %s at %lld of %lld", d->id, stop == STOP_PAUSE ? "paused" : "stopped for shutdown", d->done, d->size);
 }
 
+/* Asks for one byte, to learn the size, whether ranges work, and where redirects end. link is the file's own link,
+ * which a site's page link leads to: another place each time, so it is looked up at every start. 0 on an error. */
+static int probe(const char *url, int insecure, const http_opts_t *opts, char *link, char *final_url, http_info_t *info)
+{
+    if (!resolve_link(url, insecure, opts, link, HTTP_URL_MAX)) snprintf(link, HTTP_URL_MAX, "%s", url);
+    http_conn_t *c = http_get(link, 0, 0, insecure, opts, url, info, final_url, HTTP_URL_MAX);
+    if (!c) return 0;
+    if (!info->typed && info->status == 200) {
+        char head[256];
+        int n = http_read(c, head, sizeof(head));
+        info->page = n > 0 && http_looks_like_page(head, (size_t)n);
+    }
+    http_close(c);
+    return 1;
+}
+
+/* A link given while another download runs is looked at right away, so that a page opens without waiting in line */
+static void *look_main(void *arg)
+{
+    static char url[HTTP_URL_MAX], link[HTTP_URL_MAX], final_url[HTTP_URL_MAX];
+    static http_opts_t opts;
+    http_info_t info;
+    char name[256];
+    int id = (int)(intptr_t)arg, insecure = 1, open = 0;
+    pthread_mutex_lock(&g_lock);
+    dl_t *d = find(id);
+    int ok = d && d->state == ST_QUEUED;
+    if (ok) {
+        snprintf(url, sizeof(url), "%s", d->url);
+        opts = d->opts;
+        insecure = d->insecure;
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (ok) {
+        memset(&info, 0, sizeof(info));
+        probe(url, insecure, &opts, link, final_url, &info);
+        pthread_mutex_lock(&g_lock);
+        d = find(id);
+        ok = info.page && g_running && d && d->state == ST_QUEUED && !strcmp(d->url, url);
+        if (ok) {
+            d->page_error = 1;
+            open = fail_locked(d, PAGE_MSG, 0, name, sizeof(name));
+        }
+        pthread_mutex_unlock(&g_lock);
+        if (ok) tell_failed(id, PAGE_MSG, name, open);
+    }
+    memset(&opts, 0, sizeof(opts));
+    pthread_mutex_lock(&g_lock);
+    g_look_busy = 0;
+    pthread_mutex_unlock(&g_lock);
+    return NULL;
+}
+
 static void run(dl_t *d)
 {
     char where[300], host[256], msg[192];
@@ -670,25 +744,15 @@ static void run(dl_t *d)
     host_of(d->url, host, sizeof(host));
     log_line("dl %d: starting %s, %d connection(s)%s", d->id, where, d->conns, d->insecure ? ", certificate not checked" : "");
 
-    /* A site's page link may lead to another place each time: it is looked up at every start */
-    if (!resolve_link(d->url, d->insecure, &d->opts, d->link, sizeof(d->link))) snprintf(d->link, sizeof(d->link), "%s", d->url);
-
-    /* 1. Probe: one byte, to learn the size, whether ranges work, and where redirects end */
-    http_conn_t *c = http_get(d->link, 0, 0, d->insecure, &d->opts, d->url, &info, d->final_url, sizeof(d->final_url));
-    if (!c) {
+    /* 1. Probe */
+    if (!probe(d->url, d->insecure, &d->opts, d->link, d->final_url, &info)) {
         d->page_error = info.page;
         if (d->stop) finish_stopped(d, d->stop);
         else fail(d, info.error, info.cert_error);
         return;
     }
-    if (!info.typed && info.status == 200) {
-        char head[256];
-        int n = http_read(c, head, sizeof(head));
-        info.page = n > 0 && http_looks_like_page(head, (size_t)n);
-    }
     int ranges = info.status == 206 && info.range_total > 0;
     long long size = ranges ? info.range_total : info.status == 200 ? info.length : -1;
-    http_close(c);
     http_url_for_log(d->final_url, where, sizeof(where));
     log_line("dl %d: %s answers HTTP %d, size %lld, ranges %s%s%s", d->id, where, info.status, size, ranges ? "yes" : "no",
              info.etag[0] ? ", ETag " : "", info.etag);
@@ -701,6 +765,7 @@ static void run(dl_t *d)
         return;
     }
 
+    d->open = 0;
     /* 2. Name, and whether what is on disk can be kept */
     if (!d->name[0]) {
         char wanted[256];
@@ -940,6 +1005,21 @@ static void *sched_main(void *arg)
                 break;
             }
         }
+        if (g_look_joinable && !g_look_busy) {
+            pthread_mutex_unlock(&g_lock);
+            pthread_join(g_look, NULL);
+            pthread_mutex_lock(&g_lock);
+            g_look_joinable = 0;
+        }
+        for (int i = 0; g_runner_busy && !g_look_joinable && i < MAX_DL; i++) {
+            dl_t *d = &g_dl[i];
+            if (!d->used || d->state != ST_QUEUED || !d->open || d->looked) continue;
+            d->looked = 1;
+            g_look_busy = 1;
+            g_look_joinable = thread_start(&g_look, look_main, (void *)(intptr_t)d->id, "link check");
+            if (!g_look_joinable) g_look_busy = 0;
+            break;
+        }
         if (g_dirty) save_queue_locked();
         pthread_mutex_unlock(&g_lock);
         sleep_ms(250);
@@ -972,6 +1052,10 @@ void dl_stop(void)
     if (g_runner_joinable) {
         pthread_join(g_runner, NULL);
         g_runner_joinable = 0;
+    }
+    if (g_look_joinable) {
+        pthread_join(g_look, NULL);
+        g_look_joinable = 0;
     }
     pthread_mutex_lock(&g_lock);
     save_queue_locked();
@@ -1023,6 +1107,7 @@ int dl_add(const char *url, const char *dir, const char *name, int conns, int in
     d->conns = conns;
     d->insecure = insecure;
     d->state = ST_QUEUED;
+    d->open = 1;
     d->size = -1;
     d->fd = -1;
     int id = d->id;
@@ -1071,6 +1156,8 @@ int dl_retry(int id, int insecure)
     if (d && (d->state == ST_FAILED || d->state == ST_PAUSED)) {
         if (insecure >= 0) d->insecure = insecure;
         d->state = ST_QUEUED;
+        d->open = 1;
+        d->looked = 0;
         d->error[0] = 0;
         d->cert_error = 0;
         g_dirty = ok = 1;
@@ -1080,7 +1167,7 @@ int dl_retry(int id, int insecure)
     return ok;
 }
 
-int dl_set_url(int id, const char *url, const http_opts_t *opts, char *err, size_t errn)
+int dl_set_url(int id, const char *url, const http_opts_t *opts, int open, char *err, size_t errn)
 {
     char where[300];
     if (!url || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8)) || strlen(url) >= HTTP_URL_MAX) {
@@ -1099,6 +1186,8 @@ int dl_set_url(int id, const char *url, const http_opts_t *opts, char *err, size
         else if (!http_same_site(d->url, url)) memset(&d->opts, 0, sizeof(d->opts));
         snprintf(d->url, sizeof(d->url), "%s", url);
         d->state = ST_QUEUED;
+        d->open = open;
+        d->looked = 0;
         d->error[0] = 0;
         d->cert_error = 0;
         g_dirty = 1;
@@ -1111,6 +1200,11 @@ int dl_set_url(int id, const char *url, const http_opts_t *opts, char *err, size
     http_url_for_log(url, where, sizeof(where));
     log_line("dl %d: new link %s", id, where);
     return 1;
+}
+
+void dl_set_page_opener(int (*open)(int id))
+{
+    g_open_page = open;
 }
 
 int dl_get_url(int id, char *url, size_t n, int *insecure)
