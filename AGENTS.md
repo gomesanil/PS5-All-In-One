@@ -1,6 +1,6 @@
 # AGENTS.md
 
-PS5 Download Manager is a payload for jailbroken PS5 consoles, written in C. The user pastes a link on a web page served by the console, and the PS5 downloads the file straight to a folder it chooses, using several connections at once to go faster. A small file manager on the same page lets the user pick folders, move, copy and delete.
+PS5 Download Manager is a payload for jailbroken PS5 consoles, written in C. The user pastes a link on a web page served by the console, and the PS5 downloads the file straight to a folder it chooses, using several connections at once to go faster. A small file manager on the same page lets the user pick folders, move, copy and delete. It also extracts archives and installs PKGs.
 
 This project is developed by AI agents with one human, the maintainer, who tests on a real PS5. This file is the source of truth for agents. `CLAUDE.md` only points here.
 
@@ -65,8 +65,8 @@ The gate never runs on a PS5. It does not prove that a download is fast on the c
 
 - **The file manager only works inside the allowed roots** listed in `SPECS.md`. Every path is resolved and checked before any operation. System folders are never written to or deleted.
 - **Nothing is deleted without the user confirming it on the page.** There is no recycle bin on the PS5.
-- Never inject into or patch system processes. Never stop or kill another app's process: the payload replaces only its own running copy, found by its pid file.
-- Never send anything to a host the user did not paste. No telemetry.
+- Never inject into or patch system processes, and never read one's memory outside "Link of an open page". Never stop or kill another app's process: the payload replaces only its own running copy, found by its pid file.
+- Never send anything to a host the user did not paste. The one exception: links found on a page the user chose to open on the PS5, as `SPECS.md` says in "Link of an open page". No telemetry.
 - No warnings in the payload build. Fix the code, don't suppress the warning.
 - Never bypass the gate, and never commit with it red.
 - No new dependency or vendored code without the maintainer asking for it. Vendored code keeps its licence and is listed in `docs/THIRD_PARTY.md`.
@@ -101,6 +101,9 @@ Only rules you can check by reading a diff.
 | `src/web.c`, `web/index.html` | Page server, HTTP API, and the single-file page (embedded at build time) |
 | `src/history.c` | Finished and cancelled downloads, and where each file is now |
 | `src/arc*.c`, `src/extract.c` | Archives: parts and decryption as one plain file, and the extraction job over libarchive |
+| `src/exhistory.c` | Past extractions and the packages that came out of them |
+| `src/pkg.c` | Packages: what they are, the search for them, and the installation queue |
+| `src/catch.c` | Opens a site's page on the PS5 and finds the file's link |
 | `deps.mk`, `src/deps/`, `tools/get-deps.sh` | The extraction libraries: how they are fetched and built |
 | `src/settings.c` | Speed limit and favourite folders |
 | `src/json.c` | Small JSON reader and writer for the API and the saved state |

@@ -1,6 +1,6 @@
 # PS5 Download Manager
 
-A payload for jailbroken PS5 consoles. Paste a link on a web page served by the console, and the PS5 downloads the file straight to the folder you choose, using several connections at once to go faster. It extracts archives on the console too, and a small file manager on the same page moves, copies, renames and deletes files.
+A payload for jailbroken PS5 consoles. Paste a link on a web page served by the console, and the PS5 downloads the file straight to the folder you choose, using several connections at once to go faster. It extracts archives and installs PKGs on the console too, and a small file manager on the same page moves, copies, renames and deletes files.
 
 Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/releases/latest). Tutorial em português: [imagem passo a passo](docs/images/tutorial-pt.png).
 
@@ -10,6 +10,7 @@ Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/r
 2. Open the page from the tile in the Media tab, or go to `http://<PS5_IP>:8130` on a phone or PC on the same network. The page on the PS5 shows a QR code that opens it on your phone, where pasting a link is easier. Both screens show the progress.
 3. Paste one or more links, pick a folder, press Download.
 4. In the Files tab, or in the download history, extract the file if it is an archive, and move it where it belongs.
+5. If it is a PKG, press Install.
 
 ![Step by step](docs/images/tutorial-en.png)
 
@@ -28,7 +29,14 @@ Archives:
 
 - Extracts zip, rar, 7z, tar, tar.gz and tar.xz on the console, also with a password or split in parts.
 - Extracts into a new subfolder or straight into the folder you pick. It checks first that everything fits and never replaces a file.
+- A history of extractions, with the PKGs that came out of each archive.
 - Solid archives in the old RAR4 format are not supported.
+
+PKGs:
+
+- Installs PKGs from the Files tab, the histories, or the Install PKG tab, which finds the ones on the console and the drives.
+- A queue that puts the game first, then its update, then its DLC. It shows the progress, and the reason when the PS5 refuses one.
+- Says "installed" only when the PS5 says so. The PKG file is never deleted on its own.
 
 Files:
 
@@ -39,11 +47,13 @@ The page is in English and Portuguese.
 
 ## Which links work
 
-- Direct HTTP and HTTPS links to a file. On file hosts with a captcha, solve it on your phone or PC, then paste the direct link.
+- Direct HTTP and HTTPS links to a file.
 - Page links of Pixeldrain, MediaFire, Google Drive, Dropbox and GitHub.
-- Sites that ask for a login: paste a "Copy as cURL" command, or fill in a cookie and other headers.
+- Pages of other sites, with a captcha for example: the download offers to open the page on the PS5. Pass the check and press the site's download button on the TV. For 2 minutes the payload looks for the file's link and starts the download by itself. It does not work with every site. The other way is to do it on a phone or PC and paste the direct link.
 
-A link that opens any other page is refused with a message saying what to do. Torrents and Mega do not work.
+To find that link, the payload reads the memory of the PS5's browser. It does so only after you press the button, only for those 2 minutes, changes nothing there and keeps nothing but the link. It asks the hosts of the likely links whether they are the file.
+
+Torrents and Mega do not work.
 
 ## Good to know
 

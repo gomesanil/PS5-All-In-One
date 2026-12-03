@@ -9,7 +9,9 @@ In scope:
 - Page links of Pixeldrain, MediaFire, Google Drive, Dropbox and GitHub (blob pages). See "Page links".
 - A queue: pause, resume, cancel, retry, and replace the link of a paused or failed download (host tokens expire). Downloads survive a payload restart and rest mode.
 - A file manager inside the allowed roots: browse, new folder, rename, copy, move, paste, delete.
-- A cookie, Authorization, Referer and User-Agent for a link, typed or taken from a pasted "Copy as cURL" command.
+- A page of a site that needs a click or a captcha, opened in the PS5's browser, whose file link is then found for the user. See "Link of an open page".
+- Installing PKGs from the allowed roots, always started by the user. See "PKGs".
+- A cookie, Authorization, Referer and User-Agent for a link, taken from a "Copy as cURL" command pasted in the link box. It is not advertised.
 - A speed limit for all downloads together, and favourite folders.
 - Keeping the console awake while a download or a file job runs.
 - Extraction of zip, rar (4 and 5), 7z, tar, tar.gz and tar.xz archives, with a password and in parts. It is always started by the user, never on its own.
@@ -18,7 +20,7 @@ In scope:
 
 Out of scope:
 - Torrents, Mega, and signing in to sites. A link that needs the browser's cookies is taken with them, pasted by the user.
-- Installing PKGs, saves, payload loading, or anything else ProsperoMgr does beyond files.
+- Saves, payload loading, or anything else ProsperoMgr does beyond files and PKGs.
 - Uploading files from the PC to the console.
 
 ## Why it is faster
@@ -47,6 +49,8 @@ One process, with these threads:
 | download scheduler | `dl.c` | Runs the queue, starts and stops workers, saves state every second |
 | download workers | `dl.c`, `http.c` | One per connection of a running download |
 | file jobs | `fs.c`, `extract.c` | One job at a time: copy, move across filesystems, recursive delete, extraction |
+| pkg, pkg scan | `pkg.c` | Hands packages to the PS5's installer one at a time; looks for packages when asked |
+| catch | `catch.c` | Only while a site's page is open for a download: looks for its link |
 
 Shared state goes through small mutex-guarded structs. No thread holds a lock while doing network or disk I/O.
 
@@ -79,6 +83,29 @@ What the step 0 spike found on the console (13.60, 1 Dec):
 
 Only the site the user pasted is asked. Google sends its files from another of its own hosts. When nothing is found, the download goes on with the pasted link, and the page check explains what is wrong. Buzzheavier is left out: it refuses the payload (2 Dec).
 
+### Link of an open page
+
+A download that failed because its link opens a page offers "Open the page on the PS5" (`catch.c`). Nothing runs before that click.
+
+1. The page opens with `sceSystemServiceLaunchWebBrowser`. The user passes the site's check and presses its download button.
+2. For 2 minutes the payload reads, never writes, the memory of the browser's network process (`SceNKNetworkProc*`): the writable private areas, 64 KB at a time. It takes the http(s) links that are whole there: plain, UTF-16, or with JSON slashes.
+3. A link is tried only when it looks like the file: a file's name in the path or the query, or a download path on the page's own site. Home network addresses, links with a password in them, scripts, images and the page itself never are. There is a limit to how many are tried.
+4. Trying is the same probe a download makes. A page or an error is not a file.
+5. One file: it becomes the download's link, the download starts, and the browser goes back to our page. Several: the page asks which one. None: the page says why.
+
+Only links are kept, in memory, and they are gone when it ends. The log has hosts and paths, without query strings. Hosts asked this way are the ones the opened site itself produced (maintainer's decision, 3 Dec).
+
+The site cannot be shown inside our own page: the sites refuse frames, and a page cannot read the clicks of another site. Sites that need their own cookie for the file may still refuse the payload.
+
+### PKGs
+
+- `pkg.c` reads the header of a package (PS4 `CNT`, PS5 `FIH`) and its `param.sfo` or `param.json`: name, title id, version, and whether it is a game, an update or a DLC. Anything else is refused before the PS5 sees it.
+- Installing is `sceAppInstUtilInstallByPackage` in our own process, with the rights it needs held only during the call: the system's from firmware 11 on, ShellCore's before. After a refusal the library is started again and tried once more. `/data` is given as `/user/data`, where the installer sees it.
+- One package at a time. A game goes before its own update, and the update before the DLC.
+- "Installed" needs the PS5's word: `sceAppInstUtilGetInstallStatus` says completed, or stays playable with everything copied. When it stops answering, the state is `unknown` and the page says to look at the PS5's notifications.
+- A package being installed, or the folder it is in, cannot be moved, renamed or deleted. The payload never deletes a package on its own.
+- The list survives a restart. A package that was being installed is followed again.
+
 ### Headers of a link
 
 - The cookie and Authorization go only to the pasted link's own host and port, never from HTTPS to plain HTTP. A redirect to another host gets the User-Agent and, as in a browser, only the site of the Referer.
@@ -105,7 +132,7 @@ Only the site the user pasted is asked. Google sends its files from another of i
 - Rename and move on the same filesystem use `rename`. Move across filesystems is copy then delete, as a job with progress and cancel. A cancelled copy removes what it wrote.
 - Move and copy: the page asks for the target folder and sends one job to the payload.
 - Delete is recursive and runs as a job. The page asks for confirmation every time, naming what will be deleted.
-- A folder with a download in progress cannot be moved or deleted.
+- A folder with a download or an installation in progress cannot be moved or deleted.
 
 ### Extraction
 
@@ -124,6 +151,8 @@ Only the site the user pasted is asked. Google sends its files from another of i
 | `/data/ps5dm/ps5dm.pid`, `/data/ps5dm/stop` | Single-instance control |
 | `/data/ps5dm/queue.json` | The queue: every download and where its state file is |
 | `/data/ps5dm/history.json` | Finished and cancelled downloads |
+| `/data/ps5dm/extractions.json` | Past extractions |
+| `/data/ps5dm/pkg.json` | Packages waiting, being installed, and done |
 | `/data/ps5dm/settings.json` | Speed limit and favourite folders |
 | `/user/app/PSDM00001/sce_sys/` | Media tab tile: `param.json` (`deeplinkUri` `http://127.0.0.1:8130/`) and `icon0.png` |
 
@@ -135,13 +164,21 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 |---|---|
 | `GET /` | The page |
 | `GET /ping` | `ps5dm-ok`, with `Access-Control-Allow-Origin: *` |
-| `GET /api/state` | Version, console language, uptime, downloads (id, name, folder, size, done, speed, connections, state, error), settings, running file job |
+| `GET /api/state` | Version, console language, uptime, downloads (id, name, folder, size, done, speed, connections, state, error), settings, running file job, and `catch`: null or `{state, download, left, error, host, files}` |
 | `POST /api/downloads` | `{url, dir, name?, connections?, insecure?, cookie?, auth?, referer?, agent?}` (`insecure` defaults to true). Returns the new id. `400` when the URL is not http/https or the folder is outside the roots. |
 | `POST /api/downloads/<id>/pause`, `/resume`, `/retry` | Change a download's state |
 | `POST /api/downloads/<id>/url` | `{url, cookie?, auth?, referer?, agent?}`: a new link for a paused or failed download. It resumes only if the size (and ETag or Last-Modified, when sent) match the part file. |
 | `DELETE /api/downloads/<id>` | Cancel: stops it if running, deletes its part file and state, and removes it from the list. A finished download only leaves the list; its file stays. |
 | `GET /api/history` | The last 100 finished and cancelled downloads: name, path, size, time, state (`done`, `missing`, `deleted`, `cancelled`). Moves, renames and deletes made in the file manager are followed. |
 | `DELETE /api/history/<id>` | Drop a record; the file stays |
+| `GET /api/extractions` | The last extractions: archive, folder, time, state (`done`, `failed`, `cancelled`, `missing`, `deleted`), code, error and the packages that came out and are still there. Moves and deletions are followed. |
+| `DELETE /api/extractions/<id>` | Drop a record; the files stay |
+| `GET /api/pkg` | `installs` (state `waiting`, `installing`, `done`, `failed`, `unknown`; `error` `space`, `refused`, `installer`, `gone`, `unknown`, with the installer's `code`) and the packages `found` by the last scan |
+| `POST /api/pkg/scan` | Look for packages in the roots |
+| `POST /api/pkg/install` | `{path}`. Puts a package in line. |
+| `DELETE /api/pkg/<id>` | Takes one off the list, unless the PS5 is installing it |
+| `POST /api/catch` | `{download}`: open its page on the PS5 and look for the link |
+| `POST /api/catch/pick`, `/cancel` | `{file}`: take one of the files found; stop looking |
 | `GET /api/fs/roots` | Mounted roots with free and total space |
 | `GET /api/fs/list?path=` | Entries: name, type, size, modified time |
 | `POST /api/fs/mkdir` | `{path}` |
@@ -155,7 +192,7 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `GET /api/log[?since=N]` | Up to 32 KB of the log. `X-Log-Offset` says where the next read starts. |
 | `POST /api/exit` | Stop the payload. Running downloads are saved and resume on the next start. |
 
-Notifications: started (with the address), download started (also on resume), download finished, download failed, extraction finished, extraction failed (not when it only needs the password).
+Notifications: started (with the address), download started (also on resume), download finished, download failed, extraction finished, extraction failed (not when it only needs the password), package installed, package not installed, link found on an open page.
 
 The page shows a QR code of `http://<PS5_IP>:8130` (`address` in `/api/state`) on screens wider than a phone, so the user can open it on the phone and paste links there. Every open page asks `/api/state` each second, visible or not, so the PS5 and the phone show the same progress.
 
@@ -166,6 +203,7 @@ The policy is to test the main path only.
 - Host tests (`make test`) cover what runs without a PS5: the segment planner and the split rule, `Content-Range` and `Content-Disposition` parsing, file name cleaning, the state file round trip, and the path checks of the file manager.
 - `tests/test_dl_local.c` runs the real engine over the host HTTP client against a local server written in the test. The server can refuse ranges, cut connections, answer slowly per connection, and change the file between runs. It checks that the file comes out byte for byte, that resume keeps what was done, and that a changed file restarts.
 - File manager operations are tested on a temporary folder on the host.
+- `tests/test_pkg.c` covers what packages say about themselves, the order of installation and the extraction history, over a stand-in installer. `tests/test_catch.c` covers finding links in bytes and telling files from the rest. Reading the browser and the real installer exist only on the PS5.
 - `tests/test_resolve.c` covers the page links, `tests/test_settings.c` the settings, and `tests/test_curl.js` the cURL reader (run where node is installed).
 - Seen on the maintainer's PS5 (13.60, up to b13, 2 Dec): a MediaFire page link, extracting a zip, and downloading to an external drive.
 - Speed, HTTPS, and behaviour on exFAT and in rest mode are validated by the maintainer on a PS5. Commit messages and release notes say which parts were validated where.
@@ -185,6 +223,10 @@ Add a row for each measurement. Compare 1 connection against the default.
 GitHub releases on `jpemendonca/PS5-Download-Manager`. Asset: `PS5-Download-Manager.elf`. A release is published only on the maintainer's explicit request. The steps are in `AGENTS.md`.
 
 ## Decisions
+
+- **2026-12-03: PKGs are installed here** (maintainer), from inside our own process. ProsperoMgr starts a helper through the ELF loader on port 9021 instead, which would not work without that loader.
+- **2026-12-03: the link of an open page is found by reading the browser's memory** (maintainer, told what it reads and that hosts the site produced are asked). Only after a click, read only, for 2 minutes.
+- **2026-12-03: no fields for a cookie and other headers on the page** (maintainer): nobody would use them. Pasting a cURL command still works.
 
 - **2026-12-02: no checksums on the page** (maintainer). The button only got in the way.
 - **2026-12-02: the file manager shows actions only for what is selected** (maintainer found the row of buttons confusing). Move and copy ask for the folder at once, instead of cut, copy and paste.
