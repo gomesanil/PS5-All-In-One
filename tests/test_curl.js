@@ -4,7 +4,7 @@ const fs = require("fs");
 const html = fs.readFileSync(__dirname + "/../web/index.html", "utf8");
 const from = html.indexOf("function shellWords("), to = html.indexOf("function addMsg(");
 const t = (key) => key;
-const { parseCurl, readLinks } = new Function("t", html.slice(from, to) + "; return { parseCurl: parseCurl, readLinks: readLinks };")(t);
+const { parseCurl, readLink } = new Function("t", html.slice(from, to) + "; return { parseCurl: parseCurl, readLink: readLink };")(t);
 
 let checks = 0, failures = 0;
 function check(ok, what) { checks++; if (!ok) { failures++; console.log("FAIL: " + what); } }
@@ -48,16 +48,19 @@ function test_parseCurl_bad_commands_say_why() {
   check(error("curl 'file:///etc/passwd'") === "curl_bad", "another kind of link is refused");
 }
 
-function test_readLinks_plain_links_are_split() {
+function test_readLink_takes_one_link() {
   /* act */
-  const l = readLinks("https://a.example/1\nhttps://a.example/2");
+  const one = readLink("https://a.example/1");
+  let error = "";
+  try { readLink("https://a.example/1\nhttps://a.example/2"); } catch (e) { error = e.message; }
   /* assert */
-  check(l.length === 2 && l[1].url === "https://a.example/2" && l[0].cookie === undefined, "plain links");
+  check(one.url === "https://a.example/1" && error === "one_link", "one link at a time");
+  check(readLink("curl 'https://x.example/f' -H 'Cookie: a=1'").cookie === "a=1", "a cURL command still works");
 }
 
 test_parseCurl_chrome_cmd_gives_link_and_headers();
 test_parseCurl_chrome_bash_gives_link_and_headers();
 test_parseCurl_bad_commands_say_why();
-test_readLinks_plain_links_are_split();
+test_readLink_takes_one_link();
 console.log("test_curl: " + checks + " checks, " + failures + " failures");
 process.exit(failures ? 1 : 0);

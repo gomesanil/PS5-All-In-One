@@ -201,6 +201,9 @@ class H(BaseHTTPRequestHandler):
                                   "state": "queued", "size": -1, "done": 0, "speed": 0, "avg": 0, "eta": -1,
                                   "conns": b.get("connections", 8), "active": 0, "accepted": 0, "refused": 0, "ranges": True,
                                   "insecure": bool(b.get("insecure")), "cert_error": False, "error": ""})
+                if "/f/" in b["url"]:
+                    DOWNLOADS[-1].update(state="failed", page_error=True, error="the link opens a web page, not a file")
+                    CATCH = {"state": "opening", "download": NEXT_ID, "left": 0, "error": "", "host": DOWNLOADS[-1]["host"], "files": []}
                 NEXT_ID += 1
                 return self.send(200, {"ok": True, "id": NEXT_ID - 1})
             if len(parts) == 5 and parts[2] == "downloads":
