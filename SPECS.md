@@ -195,7 +195,7 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 
 Notifications: started (with the address), download started (also on resume), download finished, download failed, extraction finished, extraction failed (not when it only needs the password), package installed, package not installed, link found on an open page.
 
-The page shows a QR code of `http://<PS5_IP>:8130` (`address` in `/api/state`) on screens wider than a phone, so the user can open it on the phone and paste links there. Every open page asks `/api/state` each second, visible or not, so the PS5 and the phone show the same progress.
+The page shows a QR code of `http://<PS5_IP>:8130` (`address` in `/api/state`) on screens wider than a phone, so the user can open it on the phone and paste links there. On the TV (the page at `127.0.0.1`, or a PlayStation browser) the code and the address are the main thing, and the link box is behind "Type with the controller": people typed links by hand (maintainer, 3 Dec). `phone` in `/api/state` is true while a phone has the page open, and the TV says so. Every open page asks `/api/state` each second, visible or not, so the PS5 and the phone show the same progress.
 
 ## Tests
 

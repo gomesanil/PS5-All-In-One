@@ -7,8 +7,8 @@ Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/r
 ## How to use it
 
 1. Send `PS5-Download-Manager.elf` to the PS5 with your payload loader and start it. A notification shows the address of the page.
-2. Open the page from the tile in the Media tab, or go to `http://<PS5_IP>:8130` on a phone or PC on the same network. The page on the PS5 shows a QR code that opens it on your phone, where pasting a link is easier. Both screens show the progress.
-3. Paste a link, pick a folder, press Download.
+2. Open the page from the tile in the Media tab, or go to `http://<PS5_IP>:8130` on a phone or PC on the same network. On the TV, the page shows a QR code and the address to open it on your phone, where you can paste the link instead of typing it with the controller. Both screens show the progress.
+3. On the phone or PC, paste a link, pick a folder, press Download.
 4. In the Files tab, or in the download history, extract the file if it is an archive, and move it where it belongs.
 5. If it is a PKG, press Install.
 
@@ -73,7 +73,7 @@ make test
 export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk && make
 ```
 
-To work on the page without a PS5, run the mock server and open `http://127.0.0.1:8130`. Its API is fake: downloads move by themselves and the files live in memory.
+To work on the page without a PS5, run the mock server and open `http://localhost:8130`, or `http://127.0.0.1:8130` for what the TV shows. Its API is fake: downloads move by themselves and the files live in memory.
 
 ```bash
 python tools/mock_server.py
