@@ -49,6 +49,7 @@ One process, with these threads:
 | download scheduler | `dl.c` | Runs the queue, starts and stops workers, saves state every second |
 | download workers | `dl.c`, `http.c` | One per connection of a running download |
 | file jobs | `fs.c`, `extract.c` | One job at a time: copy, move across filesystems, recursive delete, extraction |
+| link check | `dl.c` | Looks at a link given while another download runs, so that a page opens without waiting |
 | pkg, pkg scan | `pkg.c` | Hands packages to the PS5's installer one at a time; looks for packages when asked |
 | catch | `catch.c` | Only while a site's page is open for a download: looks for its link |
 
@@ -85,7 +86,7 @@ Only the site the user pasted is asked. Google sends its files from another of i
 
 ### Link of an open page
 
-A download that failed because its link opens a page offers "Open the page on the PS5" (`catch.c`). Nothing runs before that click.
+A link the user just gave (new download, new link, try again) that turns out to be a page is opened at once, with no question and no error (`catch.c`, maintainer, 3 Dec). While another download runs, `dl.c` looks at the new link right away instead of when its turn comes. If nothing was found, the download is left failed, with "Open the page on the PS5" to go again. A link that stops working in the middle of a download, or after a restart, opens nothing by itself.
 
 1. The page opens with `sceSystemServiceLaunchWebBrowser`. The user passes the site's check and presses its download button.
 2. For 2 minutes the payload reads, never writes, the memory of the browser's network process (`SceNKNetworkProc*`): the writable private areas, 64 KB at a time. It takes the http(s) links that are whole there: plain, UTF-16, or with JSON slashes.
@@ -177,7 +178,7 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `POST /api/pkg/scan` | Look for packages in the roots |
 | `POST /api/pkg/install` | `{path}`. Puts a package in line. |
 | `DELETE /api/pkg/<id>` | Takes one off the list, unless the PS5 is installing it |
-| `POST /api/catch` | `{download}`: open its page on the PS5 and look for the link |
+| `POST /api/catch` | `{download}`: open the page of a failed download on the PS5 again and look for the link |
 | `POST /api/catch/pick`, `/cancel` | `{file}`: take one of the files found; stop looking |
 | `GET /api/fs/roots` | Mounted roots with free and total space |
 | `GET /api/fs/list?path=` | Entries: name, type, size, modified time |
@@ -205,7 +206,7 @@ The policy is to test the main path only.
 - File manager operations are tested on a temporary folder on the host.
 - `tests/test_pkg.c` covers what packages say about themselves, the order of installation and the extraction history, over a stand-in installer. `tests/test_catch.c` covers finding links in bytes and telling files from the rest. Reading the browser and the real installer exist only on the PS5.
 - `tests/test_resolve.c` covers the page links, `tests/test_settings.c` the settings, and `tests/test_curl.js` the cURL reader (run where node is installed).
-- Seen on the maintainer's PS5 (13.60, up to b13, 2 Dec): a MediaFire page link, extracting a zip, and downloading to an external drive.
+- Seen on the maintainer's PS5 (13.60): a MediaFire page link, extracting a zip, downloading to an external drive (up to b13, 2 Dec); an open page of VikingFile, whose link was found 31 s after it opened, and the installation of a 3.4 GB game (b16, 3 Dec).
 - Speed, HTTPS, and behaviour on exFAT and in rest mode are validated by the maintainer on a PS5. Commit messages and release notes say which parts were validated where.
 
 Reference for speed on the PS5, measured from `/api/state` on the same file and network:
@@ -224,8 +225,9 @@ GitHub releases on `jpemendonca/PS5-Download-Manager`. Asset: `PS5-Download-Mana
 
 ## Decisions
 
+- **2026-12-03: a page opens without asking, one link at a time in the box, and the log out of the tabs** (maintainer, after testing b16: the question and the error got in the way). The log is a small button at the bottom of the page. PKGs can be deleted from the Install PKG tab, after the usual confirmation.
 - **2026-12-03: PKGs are installed here** (maintainer), from inside our own process. ProsperoMgr starts a helper through the ELF loader on port 9021 instead, which would not work without that loader.
-- **2026-12-03: the link of an open page is found by reading the browser's memory** (maintainer, told what it reads and that hosts the site produced are asked). Only after a click, read only, for 2 minutes.
+- **2026-12-03: the link of an open page is found by reading the browser's memory** (maintainer, told what it reads and that hosts the site produced are asked). Read only, for 2 minutes, for a link the user gave.
 - **2026-12-03: no fields for a cookie and other headers on the page** (maintainer): nobody would use them. Pasting a cURL command still works.
 
 - **2026-12-02: no checksums on the page** (maintainer). The button only got in the way.

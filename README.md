@@ -8,7 +8,7 @@ Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/r
 
 1. Send `PS5-Download-Manager.elf` to the PS5 with your payload loader and start it. A notification shows the address of the page.
 2. Open the page from the tile in the Media tab, or go to `http://<PS5_IP>:8130` on a phone or PC on the same network. The page on the PS5 shows a QR code that opens it on your phone, where pasting a link is easier. Both screens show the progress.
-3. Paste one or more links, pick a folder, press Download.
+3. Paste a link, pick a folder, press Download.
 4. In the Files tab, or in the download history, extract the file if it is an archive, and move it where it belongs.
 5. If it is a PKG, press Install.
 
@@ -20,7 +20,7 @@ Downloads:
 
 - Up to 64 connections per file, 32 by default. If the server takes fewer, the download goes on with the ones it accepts.
 - Pause, resume (also after a restart of the payload), retry, and a new link for a download whose link expired. Cancelling deletes what was downloaded.
-- Several links at once, one per line.
+- A queue: more links can be added while one downloads.
 - Saves to the console or straight to an external drive, with favourite folders and a speed limit.
 - A history of finished and cancelled downloads, where each file can be extracted, moved or deleted.
 - Asks the console to stay awake while it works.
@@ -34,7 +34,7 @@ Archives:
 
 PKGs:
 
-- Installs PKGs from the Files tab, the histories, or the Install PKG tab, which finds the ones on the console and the drives.
+- Installs PKGs from the Files tab, the histories, or the Install PKG tab, which finds the ones on the console and the drives. The PKG can be deleted there once the game is installed.
 - A queue that puts the game first, then its update, then its DLC. It shows the progress, and the reason when the PS5 refuses one.
 - Says "installed" only when the PS5 says so. The PKG file is never deleted on its own.
 
@@ -49,9 +49,9 @@ The page is in English and Portuguese.
 
 - Direct HTTP and HTTPS links to a file.
 - Page links of Pixeldrain, MediaFire, Google Drive, Dropbox and GitHub.
-- Pages of other sites, with a captcha for example: the download offers to open the page on the PS5. Pass the check and press the site's download button on the TV. For 2 minutes the payload looks for the file's link and starts the download by itself. It does not work with every site. The other way is to do it on a phone or PC and paste the direct link.
+- Pages of other sites, with a captcha for example: the page opens by itself in the PS5's browser. Pass the check and press the site's download button on the TV. For 2 minutes the payload looks for the file's link and starts the download by itself. It does not work with every site. The other way is to do it on a phone or PC and paste the direct link.
 
-To find that link, the payload reads the memory of the PS5's browser. It does so only after you press the button, only for those 2 minutes, changes nothing there and keeps nothing but the link. It asks the hosts of the likely links whether they are the file.
+To find that link, the payload reads the memory of the PS5's browser. It does so only after you give it a link that opens a page, only for those 2 minutes, changes nothing there and keeps nothing but the link. It asks the hosts of the likely links whether they are the file.
 
 Torrents and Mega do not work.
 
@@ -59,7 +59,7 @@ Torrents and Mega do not work.
 
 - **HTTPS certificates are not checked.** The PS5 gives a payload no certificate store. Downloads over HTTPS are encrypted, but the payload cannot tell whether the server is the real one.
 - **Anyone on your network can open the page.** It has no password. Use it on a network you trust.
-- The log is in the Log tab, and on the console at `/data/ps5dm/ps5dm.txt`. Send it along when you report a problem. It holds the hosts and paths of your links, without their query strings.
+- The log is behind the Log button at the bottom of the page, and on the console at `/data/ps5dm/ps5dm.txt`. Send it along when you report a problem. It holds the hosts and paths of your links, without their query strings.
 
 ## Building
 
