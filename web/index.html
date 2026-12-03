@@ -24,8 +24,8 @@ header h1 { font-size: 1.15em; margin: 0; flex: 1; min-width: 0; white-space: no
 header .ver { color: var(--mute); font-size: .8em; font-weight: 400; margin-left: 6px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--mute); flex: none; }
 .dot.on { background: var(--ok); } .dot.off { background: var(--bad); }
-nav { display: flex; gap: 4px; padding: 8px 16px 0; max-width: 1100px; margin: 0 auto; }
-nav button { flex: 1; max-width: 220px; border: 0; background: transparent; color: var(--mute); padding: 10px 8px; font: inherit; font-weight: 600;
+nav { display: flex; gap: 4px; padding: 8px 8px 0; max-width: 1100px; margin: 0 auto; }
+nav button { flex: 1; max-width: 220px; border: 0; background: transparent; color: var(--mute); padding: 10px 4px; font: inherit; font-weight: 600;
   border-bottom: 3px solid transparent; cursor: pointer; }
 nav button.sel { color: var(--ink); border-bottom-color: var(--blue); }
 main { max-width: 1100px; margin: 0 auto; padding: 12px 16px 40px; }
@@ -61,7 +61,7 @@ textarea { min-height: 92px; resize: vertical; word-break: break-all; }
 .dl .name { font-weight: 700; word-break: break-all; }
 .badge { display: inline-block; font-size: .75em; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--soft); color: var(--mute);
   margin-left: 6px; vertical-align: middle; text-transform: uppercase; letter-spacing: .03em; }
-.badge.running { color: var(--blue); } .badge.done { color: var(--ok); } .badge.failed { color: var(--bad); } .badge.paused { color: var(--warn); }
+.badge.running, .badge.installing { color: var(--blue); } .badge.done { color: var(--ok); } .badge.failed { color: var(--bad); } .badge.paused { color: var(--warn); }
 .bar { height: 10px; border-radius: 99px; background: var(--bar); overflow: hidden; margin: 10px 0 8px; }
 .bar > div { height: 100%; background: var(--blue); width: 0; transition: width .4s; }
 .bar.done > div { background: var(--ok); } .bar.failed > div { background: var(--bad); } .bar.paused > div { background: var(--warn); }
@@ -93,7 +93,10 @@ textarea { min-height: 92px; resize: vertical; word-break: break-all; }
 .item .sz, .item .dt { color: var(--mute); font-size: .85em; white-space: nowrap; }
 @media (max-width: 640px) { textarea { min-height: 124px; } .item .dt { display: none; } .stats { grid-template-columns: 1fr 1fr; } }
 #job { position: sticky; top: 72px; z-index: 4; }
-.badge.deleted, .badge.cancelled { color: var(--bad); } .badge.missing { color: var(--warn); }
+.badge.deleted, .badge.cancelled { color: var(--bad); } .badge.missing, .badge.unknown { color: var(--warn); }
+.pkgs { list-style: none; margin: 8px 0 0; padding: 0; }
+.pkgs li { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px dashed var(--line); }
+.pkgs li span { flex: 1; min-width: 0; word-break: break-all; font-size: .9em; }
 pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
 .modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 20; }
 .modal { background: var(--card); border-radius: 16px; border: 1px solid var(--line); padding: 18px; width: 100%; max-width: 560px; max-height: 90vh; overflow: auto; }
@@ -122,6 +125,7 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
 <nav>
   <button id="tab-dl" class="sel" data-t="tab_downloads"></button>
   <button id="tab-fs" data-t="tab_files"></button>
+  <button id="tab-pkg" data-t="tab_pkg"></button>
   <button id="tab-log" data-t="tab_log"></button>
 </nav>
 <main>
@@ -129,6 +133,7 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
         <div class="row"><div class="grow" id="job-text"></div><button class="btn small danger" id="job-cancel" data-t="cancel"></button></div>
         <div class="bar" id="job-bar"><div></div></div>
       </div>
+  <div class="card" id="catch" hidden></div>
   <section id="page-dl">
     <div class="card phone" id="phone-card" hidden>
       <div class="qr" id="qr" aria-hidden="true"></div>
@@ -166,6 +171,10 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
       <h2 data-t="history"></h2>
       <div id="history"></div>
     </div>
+    <div class="card">
+      <h2 data-t="ex_history"></h2>
+      <div id="ex-history"></div>
+    </div>
   </section>
 
   <section id="page-fs" hidden>
@@ -181,6 +190,7 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
         </div>
         <div class="toolbar" id="fs-picked" hidden>
           <b class="count" id="fs-count"></b>
+          <button class="btn small primary" id="fs-install"></button>
           <button class="btn small primary" id="fs-extract"></button>
           <button class="btn small" id="fs-move"></button>
           <button class="btn small" id="fs-copy"></button>
@@ -192,6 +202,20 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
       <label class="check all" id="fs-all-row"><input type="checkbox" id="fs-all"><span data-t="select_all"></span></label>
       <div class="list" id="fs-list"></div>
       <p class="msg" id="fs-msg" hidden></p>
+    </div>
+  </section>
+
+  <section id="page-pkg" hidden>
+    <div class="card">
+      <h2 data-t="pkg_installs"></h2>
+      <div id="pkg-installs"></div>
+    </div>
+    <div class="card">
+      <h2 data-t="pkg_found"></h2>
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn small" id="pkg-scan" data-t="pkg_scan"></button>
+        <button class="btn small" id="pkg-other" data-t="pkg_other"></button></div>
+      <div id="pkg-found"></div>
     </div>
   </section>
 
@@ -261,7 +285,29 @@ const I18N = {
     curl_bad: "This cURL command could not be read. Copy it again: Copy as cURL (cmd) or Copy as cURL (bash).",
     curl_post: "This command sends a form (POST). Copy the one of the download itself.",
     limit: "Speed limit", no_limit: "No limit", fav_add: "Add to favourites", fav_remove: "Remove from favourites",
-    page_error: "This link opens a web page, not the file, or it has expired. Open it in your browser, press that site's download button, copy the link of the download itself (in the browser's downloads list: copy download link) and paste it in \"New link\".",
+    page_error: "This link opens a web page, not the file, or it has expired. Open the page on the PS5 and press that site's download button there. Or do it on a phone or PC, copy the link of the download itself and paste it in \"New link\".",
+    tab_pkg: "Install PKG", install: "Install", pkg_installs: "Installations", no_installs: "Nothing installed from here yet.",
+    pkg_found: "PKGs on the PS5 and drives", pkg_scan: "Search again", pkg_other: "Choose another file", pkg_scanning: "Searching…",
+    no_found: "No PKG found. Copy one to the PS5 or a drive, or download it.", pkg_kind_game: "game", pkg_kind_update: "update", pkg_kind_dlc: "DLC",
+    pkg_waiting: "in line", pkg_installing: "installing", pkg_done: "installed", pkg_failed: "not installed", pkg_unknown: "unknown",
+    pkg_take_off: "Take off the list", pkg_again: "Install again",
+    pkg_e_space: "There is no room on the PS5. Free some space and install again.",
+    pkg_e_refused: "The PS5 refused it. This same game or update may already be there, or an earlier installation is still finishing.",
+    pkg_e_installer: "The PS5's installer refused it (code {code}).",
+    pkg_e_gone: "The file is no longer there.",
+    pkg_e_unknown: "The PS5 stopped saying how it goes. See in the PS5's notifications whether it installed.",
+    ex_history: "Extraction history", no_ex: "Extracted archives show up here.",
+    ex_done: "extracted", ex_failed: "failed", ex_cancelled: "cancelled", ex_missing: "folder not found", ex_deleted: "deleted",
+    open_page: "Open the page on the PS5", open_page_t: "Open the site on the TV?",
+    open_page_text: "The site opens in the PS5's browser, on the TV. There, pass the site's check and press its download button. For 2 minutes the PS5 Download Manager looks for the file's link in what the PS5's browser has open, asks the site if it is the file, and downloads it. Then this page comes back to the TV. Nothing it reads is kept or sent anywhere else.",
+    open_it: "Open the page",
+    catch_opening: "Opening the page of {host} on the PS5…", catch_watching: "The page of {host} is open on the TV. Press the site's download button there. Looking for the link: {left}",
+    catch_choose: "Which one is the file you want?", catch_added: "Link found. The download has started.", catch_cancelled: "Stopped looking for the link.",
+    catch_failed_open: "The PS5's browser did not open. Open this address on the PS5 and try again.",
+    catch_failed_closed: "The PS5's browser was not found open, so there was nowhere to look for the link.",
+    catch_failed_nothing: "No file link appeared in 2 minutes. Try again and press the site's download button on the TV.",
+    catch_failed_download: "A link appeared, but the site did not give the file to the PS5 Download Manager. Use \"New link\".",
+    catch_stop: "Stop", catch_take: "Download this one",
     lang_name: "English",
   },
   pt: {
@@ -306,7 +352,29 @@ const I18N = {
     curl_bad: "Não deu para ler este comando cURL. Copie de novo: Copiar como cURL (cmd) ou Copiar como cURL (bash).",
     curl_post: "Este comando envia um formulário (POST). Copie o do download em si.",
     limit: "Limite de velocidade", no_limit: "Sem limite", fav_add: "Favoritar pasta", fav_remove: "Tirar das favoritas",
-    page_error: "Este link abre uma página, não o arquivo, ou já venceu. Abra ele no navegador, aperte o botão de baixar do site, copie o link do download em si (na lista de downloads do navegador: copiar link do download) e cole em \"Novo link\".",
+    page_error: "Este link abre uma página, não o arquivo, ou já venceu. Abra a página no PS5 e aperte lá o botão de baixar do site. Ou faça isso no celular ou PC, copie o link do download em si e cole em \"Novo link\".",
+    tab_pkg: "Instalar PKG", install: "Instalar", pkg_installs: "Instalações", no_installs: "Nada foi instalado por aqui ainda.",
+    pkg_found: "PKGs no PS5 e nos HDs", pkg_scan: "Procurar de novo", pkg_other: "Escolher outro arquivo", pkg_scanning: "Procurando…",
+    no_found: "Nenhum PKG encontrado. Copie um para o PS5 ou para um HD, ou baixe.", pkg_kind_game: "jogo", pkg_kind_update: "atualização", pkg_kind_dlc: "DLC",
+    pkg_waiting: "na fila", pkg_installing: "instalando", pkg_done: "instalado", pkg_failed: "não instalado", pkg_unknown: "sem resposta",
+    pkg_take_off: "Tirar da lista", pkg_again: "Instalar de novo",
+    pkg_e_space: "Não há espaço no PS5. Libere espaço e instale de novo.",
+    pkg_e_refused: "O PS5 recusou. Este mesmo jogo ou atualização já pode estar lá, ou uma instalação anterior ainda está terminando.",
+    pkg_e_installer: "O instalador do PS5 recusou (código {code}).",
+    pkg_e_gone: "O arquivo não está mais lá.",
+    pkg_e_unknown: "O PS5 parou de dizer como vai a instalação. Veja nas notificações do PS5 se instalou.",
+    ex_history: "Histórico de extração", no_ex: "Os arquivos extraídos aparecem aqui.",
+    ex_done: "extraído", ex_failed: "falhou", ex_cancelled: "cancelado", ex_missing: "pasta não encontrada", ex_deleted: "excluído",
+    open_page: "Abrir a página no PS5", open_page_t: "Abrir o site na TV?",
+    open_page_text: "O site abre no navegador do PS5, na TV. Lá, passe pela verificação e aperte o botão de baixar do site. Por 2 minutos o PS5 Download Manager procura o link do arquivo no que o navegador do PS5 tem aberto, pergunta ao site se é o arquivo e baixa. Depois esta página volta para a TV. Nada do que ele lê fica guardado nem vai para outro lugar.",
+    open_it: "Abrir a página",
+    catch_opening: "Abrindo a página de {host} no PS5…", catch_watching: "A página de {host} está aberta na TV. Aperte lá o botão de baixar do site. Procurando o link: {left}",
+    catch_choose: "Qual é o arquivo que você quer?", catch_added: "Link encontrado. O download começou.", catch_cancelled: "Parou de procurar o link.",
+    catch_failed_open: "O navegador do PS5 não abriu. Abra este endereço no PS5 e tente de novo.",
+    catch_failed_closed: "O navegador do PS5 não estava aberto, então não havia onde procurar o link.",
+    catch_failed_nothing: "Nenhum link de arquivo apareceu em 2 minutos. Tente de novo e aperte o botão de baixar do site na TV.",
+    catch_failed_download: "Um link apareceu, mas o site não entregou o arquivo ao PS5 Download Manager. Use \"Novo link\".",
+    catch_stop: "Parar", catch_take: "Baixar este",
     lang_name: "Português",
   },
 };
@@ -329,7 +397,7 @@ function applyLang() {
   $("lang").value = lang;
   document.querySelectorAll("[data-t]").forEach(function (e) { e.textContent = t(e.getAttribute("data-t")); });
   document.querySelectorAll("[data-tp]").forEach(function (e) { e.placeholder = t(e.getAttribute("data-tp")); });
-  renderDownloads(); renderHistory(); renderFs(); settingsShown = ""; renderSettings();
+  renderDownloads(); renderHistory(); renderExtractions(); renderFs(); renderPkg(); renderCatch(); settingsShown = ""; renderSettings();
 }
 
 function fmtBytes(n) {
@@ -567,12 +635,14 @@ document.addEventListener("keydown", function (e) { if (modalDone && e.key === "
 let tab = "dl";
 function showTab(name) {
   tab = name;
-  ["dl", "fs", "log"].forEach(function (n) { $("page-" + n).hidden = n !== name; $("tab-" + n).classList.toggle("sel", n === name); });
+  ["dl", "fs", "pkg", "log"].forEach(function (n) { $("page-" + n).hidden = n !== name; $("tab-" + n).classList.toggle("sel", n === name); });
   if (name === "fs") openFolder(fsPath || store("ps5dm.fs") || "");
+  if (name === "pkg") { if (!pkgData.scanned && !pkgData.scanning) scanPkg(); else loadPkg(); }
   if (name === "log") loadLog(true);
 }
 $("tab-dl").onclick = function () { showTab("dl"); };
 $("tab-fs").onclick = function () { showTab("fs"); };
+$("tab-pkg").onclick = function () { showTab("pkg"); };
 $("tab-log").onclick = function () { showTab("log"); };
 $("lang").onchange = function () { lang = $("lang").value; langFromUser = true; store("ps5dm.lang", lang); applyLang(); };
 
@@ -586,8 +656,9 @@ async function poll() {
     if (!langFromUser && state.lang && state.lang !== lang) { lang = state.lang; applyLang(); }
     $("ver").textContent = "v" + state.version;
     renderPhone();
-    renderDownloads(); renderJob(); renderSettings();
-    if (tab === "dl") loadHistory();
+    renderDownloads(); renderJob(); renderSettings(); renderCatch();
+    if (tab === "dl") { loadHistory(); loadExtractions(); }
+    if (tab === "pkg") loadPkg();
   } catch (e) {
     online = false;
   }
@@ -775,7 +846,8 @@ function renderDownloads() {
     const id = d.id;
     if (d.state === "running" || d.state === "queued") a.appendChild(actionBtn(t("pause"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/pause"); }); }));
     if (d.state === "paused") a.appendChild(actionBtn(t("resume"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/resume"); }); }, "primary"));
-    if (d.state === "failed") a.appendChild(actionBtn(t("retry"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/retry", {}); }); }, "primary"));
+    if (d.state === "failed" && d.page_error) a.appendChild(actionBtn(t("open_page"), function () { openPage(id); }, "primary"));
+    if (d.state === "failed") a.appendChild(actionBtn(t("retry"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/retry", {}); }); }, d.page_error ? "" : "primary"));
     if (d.state === "paused" || d.state === "failed") a.appendChild(actionBtn(t("new_link"), async function () {
       const url = await modal({ title: t("new_link_t", { name: d.name || d.host }), input: "", multiline: true, hint: t("new_link_hint"), yes: t("save") });
       if (url && url.trim()) act(function () { return api("POST", "/api/downloads/" + id + "/url", readLinks(url.trim())[0]); });
@@ -810,6 +882,7 @@ function renderHistory() {
     box.appendChild(el("p", "hint", (h.size > 0 ? fmtBytes(h.size) + " · " : "") + fmtDate(h.time) + " · " + dir));
     if (h.state === "done") {
       a.appendChild(actionBtn(t("open_folder"), function () { showTab("fs"); openFolder(dir); }));
+      if (PKG.test(h.name)) a.appendChild(actionBtn(t("install"), function () { installPkgs([h.path]); }, "primary"));
       if (firstPart(h.name)) a.appendChild(actionBtn(t("extract"), function () { extractFile(h.path); }, "primary"));
       a.appendChild(actionBtn(t("move"), async function () {
         const to = await pickFolder(dir);
@@ -824,6 +897,137 @@ function renderHistory() {
     box.appendChild(a);
     list.appendChild(box);
   });
+}
+
+/* ---------- extraction history ---------- */
+let exData = [], exShown = "";
+async function loadExtractions() {
+  try { exData = (await api("GET", "/api/extractions")).extractions; } catch (e) { return; }
+  const now = JSON.stringify(exData);
+  if (now !== exShown) { exShown = now; renderExtractions(); }
+}
+function renderExtractions() {
+  const list = $("ex-history"); list.innerHTML = "";
+  if (!exData.length) { list.appendChild(el("p", "empty", t("no_ex"))); return; }
+  exData.forEach(function (x) {
+    const box = el("div", "dl"), title = el("div", "name", x.name), a = el("div", "actions");
+    title.appendChild(el("span", "badge " + x.state, t("ex_" + x.state)));
+    box.appendChild(title);
+    box.appendChild(el("p", "hint", fmtDate(x.time) + " · " + x.out));
+    if (x.state === "failed" && x.error) box.appendChild(el("p", "msg bad", x.code === "exists" ? t("exists", { name: x.error }) : x.error));
+    if (x.state === "done" && x.pkgs.length) {
+      const ul = el("ul", "pkgs");
+      x.pkgs.forEach(function (p) {
+        const li = el("li");
+        li.appendChild(el("span", "", "💿 " + baseName(p)));
+        li.appendChild(actionBtn(t("install"), function () { installPkgs([p]); }, "primary"));
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+    }
+    if (x.state === "done") a.appendChild(actionBtn(t("open_folder"), function () { showTab("fs"); openFolder(x.out); }));
+    a.appendChild(actionBtn(t("forget"), function () { act(function () { return api("DELETE", "/api/extractions/" + x.id); }); }));
+    box.appendChild(a);
+    list.appendChild(box);
+  });
+}
+
+/* ---------- packages ---------- */
+const PKG = /\.f?pkg$/i;
+let pkgData = { installs: [], found: [], scanning: false, scanned: false }, pkgShown = "";
+async function loadPkg() {
+  try { pkgData = await api("GET", "/api/pkg"); } catch (e) { return; }
+  const now = JSON.stringify(pkgData);
+  if (now !== pkgShown) { pkgShown = now; renderPkg(); }
+}
+async function scanPkg() {
+  try { await api("POST", "/api/pkg/scan"); } catch (e) { return; }
+  loadPkg();
+}
+async function installPkgs(paths) {
+  const errors = [];
+  for (let i = 0; i < paths.length; i++) {
+    try { await api("POST", "/api/pkg/install", { path: paths[i] }); }
+    catch (e) { errors.push(baseName(paths[i]) + ": " + e.message); }
+  }
+  if (errors.length < paths.length) { selected = {}; showTab("pkg"); window.scrollTo(0, 0); }
+  if (errors.length) modal({ title: t("pkg_failed"), items: errors, no: null });
+}
+function pkgFacts(p) {
+  return [t("pkg_kind_" + p.kind), p.size > 0 ? fmtBytes(p.size) : "", p.title_id, p.version ? "v" + p.version : "", p.path].filter(Boolean).join(" · ");
+}
+function renderPkg() {
+  const jobs = $("pkg-installs"), found = $("pkg-found");
+  jobs.innerHTML = ""; found.innerHTML = "";
+  if (!pkgData.installs.length) jobs.appendChild(el("p", "empty", t("no_installs")));
+  const busy = {};
+  pkgData.installs.forEach(function (p) {
+    const box = el("div", "dl"), title = el("div", "name", p.name || baseName(p.path)), a = el("div", "actions");
+    if (p.state === "waiting" || p.state === "installing") busy[p.path] = true;
+    title.appendChild(el("span", "badge " + p.state, t("pkg_" + p.state)));
+    box.appendChild(title);
+    if (p.state === "installing") {
+      const bar = el("div", "bar"), fill = el("div"), pct = p.total > 0 ? Math.min(100, p.got * 100 / p.total) : 0;
+      fill.style.width = pct + "%"; bar.appendChild(fill); box.appendChild(bar);
+      if (p.total > 0) box.appendChild(el("p", "hint", pct.toFixed(1) + "% · " + t("of", { done: fmtBytes(p.got), size: fmtBytes(p.total) })));
+    }
+    box.appendChild(el("p", "hint", (p.state === "done" ? fmtDate(p.time) + " · " : "") + pkgFacts(p)));
+    if (p.error) box.appendChild(el("p", "msg bad", t("pkg_e_" + p.error, { code: "0x" + (p.code >>> 0).toString(16) })));
+    if (p.state === "failed" && p.error !== "gone") a.appendChild(actionBtn(t("pkg_again"), function () { installPkgs([p.path]); }, "primary"));
+    if (p.state !== "installing") a.appendChild(actionBtn(t("pkg_take_off"), function () {
+      act(async function () { await api("DELETE", "/api/pkg/" + p.id); await loadPkg(); });
+    }));
+    box.appendChild(a);
+    jobs.appendChild(box);
+  });
+  $("pkg-scan").disabled = pkgData.scanning;
+  if (pkgData.scanning) found.appendChild(el("p", "empty", t("pkg_scanning")));
+  else if (!pkgData.found.length) found.appendChild(el("p", "empty", t("no_found")));
+  pkgData.found.forEach(function (p) {
+    const box = el("div", "dl"), a = el("div", "actions");
+    box.appendChild(el("div", "name", p.name || baseName(p.path)));
+    box.appendChild(el("p", "hint", pkgFacts(p)));
+    const go = actionBtn(t("install"), function () { installPkgs([p.path]); }, "primary");
+    go.disabled = !!busy[p.path];
+    a.appendChild(go);
+    a.appendChild(actionBtn(t("open_folder"), function () { showTab("fs"); openFolder(parentOf(p.path)); }));
+    box.appendChild(a);
+    found.appendChild(box);
+  });
+}
+$("pkg-scan").onclick = scanPkg;
+$("pkg-other").onclick = function () { showTab("fs"); };
+
+/* ---------- the page of a site, open on the PS5 ---------- */
+async function openPage(id) {
+  const ok = await modal({ title: t("open_page_t"), text: t("open_page_text"), yes: t("open_it") });
+  if (ok) act(function () { return api("POST", "/api/catch", { download: id }); });
+}
+let catchShown = "";
+function renderCatch() {
+  const c = state && state.catch, box = $("catch"), now = lang + JSON.stringify(c || null);
+  if (now === catchShown) return;
+  catchShown = now;
+  box.hidden = !c;
+  box.innerHTML = "";
+  if (!c) return;
+  const key = "catch_" + c.state + (c.state === "failed" ? "_" + c.error : "");
+  box.appendChild(el("p", c.state === "failed" ? "err" : "", t(key, { host: c.host, left: fmtTime(c.left) }))).style.margin = "0";
+  if (c.state === "choose") {
+    const ul = el("ul", "pkgs");
+    c.files.forEach(function (f, i) {
+      const li = el("li");
+      li.appendChild(el("span", "", f.name + " · " + (f.size > 0 ? fmtBytes(f.size) + " · " : "") + f.host));
+      li.appendChild(actionBtn(t("catch_take"), function () { act(function () { return api("POST", "/api/catch/pick", { file: i }); }); }, "primary"));
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+  }
+  if (c.state === "opening" || c.state === "watching" || c.state === "choose") {
+    const a = el("div", "actions");
+    a.appendChild(actionBtn(t("catch_stop"), function () { act(function () { return api("POST", "/api/catch/cancel"); }); }));
+    box.appendChild(a);
+  }
 }
 
 /* ---------- extraction ---------- */
@@ -870,6 +1074,7 @@ async function loadRoots() {
   return roots;
 }
 function joinPath(dir, name) { return dir === "/" ? "/" + name : dir + "/" + name; }
+function baseName(p) { return p.slice(p.lastIndexOf("/") + 1); }
 function parentOf(p) { const i = p.lastIndexOf("/"); return i <= 0 ? "/" : p.slice(0, i); }
 async function openFolder(path) {
   await loadRoots();
@@ -919,8 +1124,9 @@ function renderActions() {
   $("fs-picked").hidden = !sel.length;
   $("fs-count").textContent = t("picked", { n: sel.length });
   label("fs-mkdir", "➕", "new_folder"); label("fs-here", "⬇️", "download_here");
-  label("fs-extract", "📦", "extract"); label("fs-move", "➡️", "move"); label("fs-copy", "📄", "copy");
+  label("fs-install", "💿", "install"); label("fs-extract", "📦", "extract"); label("fs-move", "➡️", "move"); label("fs-copy", "📄", "copy");
   label("fs-rename", "✏️", "rename"); label("fs-delete", "🗑️", "delete"); $("fs-none").textContent = "✕ " + t("select_none");
+  $("fs-install").hidden = !sel.length || !sel.every(function (p) { return PKG.test(p); });
   $("fs-extract").hidden = !one || !ARCHIVE.test(sel[0]);
   $("fs-rename").hidden = !one;
   $("fs-all-row").hidden = !fsData || !fsData.entries.length;
@@ -949,7 +1155,7 @@ function renderFs() {
     cb.onclick = function (ev) { ev.stopPropagation(); pick(); };
     const pick = function () { selected[full] = cb.checked; row.classList.toggle("sel", cb.checked); renderActions(); };
     row.appendChild(cb);
-    row.appendChild(el("span", "ic", e.dir ? "📁" : /\.f?pkg$/i.test(e.name) ? "💿" : ARCHIVE.test(e.name) ? "📦" : "📄"));
+    row.appendChild(el("span", "ic", e.dir ? "📁" : PKG.test(e.name) ? "💿" : ARCHIVE.test(e.name) ? "📦" : "📄"));
     row.appendChild(el("span", "nm", e.name));
     row.appendChild(el("span", "sz", e.dir ? "" : fmtBytes(e.size)));
     row.appendChild(el("span", "dt", fmtDate(e.mtime)));
@@ -994,6 +1200,7 @@ $("fs-delete").onclick = async function () {
   if (!ok) return;
   try { await api("POST", "/api/fs/delete", { paths: sel }); jobWatch = true; poll(); } catch (e) { fsMsg(e.message, true); }
 };
+$("fs-install").onclick = function () { installPkgs(selectedPaths()); };
 $("fs-extract").onclick = function () {
   extractFile(selectedPaths()[0]);
 };

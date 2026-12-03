@@ -24,6 +24,8 @@ TREE = {
     "/data/games": {"dir": True},
     "/data/games/backup-saves.zip": {"dir": False, "size": 12 * GB},
     "/data/homebrew": {"dir": True},
+    "/data/homebrew/store.pkg": {"dir": False, "size": 48 * 1024 ** 2},
+    "/data/homebrew/store-update.pkg": {"dir": False, "size": 12 * 1024 ** 2},
     "/data/readme.txt": {"dir": False, "size": 2048},
     "/mnt/usb0": {"dir": True},
     "/mnt/usb0/backup": {"dir": True},
@@ -40,6 +42,26 @@ DOWNLOADS = [
      "cert_error": False, "page_error": True, "error": "the link opens a web page, not a file"},
 ]
 JOB = None
+
+
+def pkg(path, name, kind, size):
+    return {"path": path, "name": name, "title_id": "CUSA00000", "content_id": "UP0000-CUSA00000_00-0000000000000000", "version": "01.00",
+            "kind": kind, "size": size}
+
+
+FOUND = [pkg("/data/homebrew/store.pkg", "Homebrew Store", "game", 48 * 1024 ** 2),
+         pkg("/data/homebrew/store-update.pkg", "Homebrew Store", "update", 12 * 1024 ** 2)]
+INSTALLS = [dict(pkg("/mnt/usb0/backup/old.pkg", "Old Homebrew", "game", 3 * GB), id=1, state="failed", time=int(START), got=0, total=0,
+                 code=0x80b21104, error="space")]
+SCANNED = False
+EXTRACTIONS = [
+    {"id": 2, "time": int(START), "state": "done", "code": "", "error": "", "name": "my-homebrew.zip", "out": "/data/homebrew",
+     "pkgs": ["/data/homebrew/store.pkg", "/data/homebrew/store-update.pkg"]},
+    {"id": 1, "time": int(START) - 90000, "state": "failed", "code": "damaged", "error": "damaged: part2.rar", "name": "backup.part1.rar",
+     "out": "/data/games", "pkgs": []},
+]
+HISTORY = [{"id": 1, "state": "done", "name": "store.pkg", "path": "/data/homebrew/store.pkg", "size": 48 * 1024 ** 2, "time": int(START)}]
+CATCH = None
 SETTINGS = {"limit": 0, "favorites": ["/data/games"]}
 NEXT_ID = 4
 LOG = ["[12:00:00.000] main | PS5 Download Manager 0.1.0 (mock)"]
@@ -58,6 +80,23 @@ def tick():
             d["state"] = "running"
             d["size"] = d["size"] if d["size"] > 0 else 2 * GB
             d["name"] = d["name"] or "file.bin"
+    for i in INSTALLS:
+        if i["state"] == "installing":
+            i["got"] = min(i["total"], i["got"] + i["total"] // 10)
+            if i["got"] == i["total"]:
+                i["state"] = "done"
+    if not any(i["state"] == "installing" for i in INSTALLS):
+        for i in reversed(INSTALLS):
+            if i["state"] == "waiting":
+                i["state"], i["total"] = "installing", i["size"]
+                break
+    if CATCH and CATCH["state"] == "opening":
+        CATCH.update(state="watching", left=120)
+    elif CATCH and CATCH["state"] == "watching":
+        CATCH["left"] -= 1
+        if CATCH["left"] < 112:
+            CATCH.update(state="choose", files=[{"size": 2 * GB, "name": "game.part1.rar", "host": "cdn.example.org"},
+                                                {"size": 700 * 1024, "name": "installer.zip", "host": "ads.example.com"}])
     global JOB
     if JOB and JOB["state"] == "running":
         JOB["done"] = min(JOB["total"], JOB["done"] + max(1, JOB["total"] // 6))
@@ -125,12 +164,16 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             if u.path == "/api/state":
                 return self.send(200, {"version": "0.1.0", "build": 1, "lang": "pt", "uptime": int(time.time() - START),
-                                       "roots_loaded": 121, "address": f"http://192.168.100.14:{self.server.server_port}", "downloads": DOWNLOADS, "settings": SETTINGS, "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
+                                       "roots_loaded": 121, "address": f"http://192.168.100.14:{self.server.server_port}", "downloads": DOWNLOADS, "settings": SETTINGS, "catch": CATCH, "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
             if u.path == "/api/log":
                 text = "\n".join(LOG) + "\n"
                 return self.send(200, text, "text/plain", {"X-Log-Offset": str(len(text))})
             if u.path == "/api/history":
-                return self.send(200, {"history": []})
+                return self.send(200, {"history": HISTORY})
+            if u.path == "/api/extractions":
+                return self.send(200, {"extractions": EXTRACTIONS})
+            if u.path == "/api/pkg":
+                return self.send(200, {"installs": INSTALLS, "scanning": False, "scanned": SCANNED, "found": FOUND if SCANNED else []})
             if u.path == "/api/fs/roots":
                 return self.send(200, {"roots": roots()})
             if u.path == "/api/fs/list":
@@ -141,11 +184,12 @@ class H(BaseHTTPRequestHandler):
     def do_DELETE(self):
         with LOCK:
             did = int(self.path.rsplit("/", 1)[1])
-            DOWNLOADS[:] = [d for d in DOWNLOADS if d["id"] != did]
+            items = {"history": HISTORY, "extractions": EXTRACTIONS, "pkg": INSTALLS}.get(self.path.split("/")[2], DOWNLOADS)
+            items[:] = [d for d in items if d["id"] != did]
         self.send(200, {"ok": True})
 
     def do_POST(self):
-        global NEXT_ID, JOB
+        global NEXT_ID, JOB, SCANNED, CATCH
         u = urlparse(self.path)
         b = self.body()
         with LOCK:
@@ -190,6 +234,25 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/fs/extract":
                 JOB = {"op": "extract", "state": "running", "count": 1, "total": 6 * GB, "done": 0, "current": b["path"].rsplit("/", 1)[1],
                        "to": b.get("to", ""), "path": b["path"], "code": "", "error": "", "paths": []}
+                return self.send(200, {"ok": True})
+            if u.path == "/api/pkg/scan":
+                SCANNED = True
+                return self.send(200, {"ok": True})
+            if u.path == "/api/pkg/install":
+                known = next((f for f in FOUND if f["path"] == b["path"]), None)
+                if not known:
+                    return self.send(409, {"ok": False, "error": "this file is not a package the PS5 can install"})
+                INSTALLS.insert(0, dict(known, id=max([i["id"] for i in INSTALLS] or [0]) + 1, state="waiting", time=int(time.time()), got=0,
+                                        total=0, code=0, error=""))
+                return self.send(200, {"ok": True})
+            if u.path == "/api/catch":
+                CATCH = {"state": "opening", "download": b["download"], "left": 0, "error": "", "host": "example.org", "files": []}
+                return self.send(200, {"ok": True})
+            if u.path == "/api/catch/cancel":
+                CATCH = None
+                return self.send(200, {"ok": True})
+            if u.path == "/api/catch/pick":
+                CATCH.update(state="added", files=[])
                 return self.send(200, {"ok": True})
             if u.path == "/api/settings":
                 SETTINGS["limit"] = b["limit"]
