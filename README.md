@@ -15,21 +15,35 @@ Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/r
 
 ## What it does
 
+Downloads:
+
 - Up to 64 connections per file, 32 by default. If the server takes fewer, the download goes on with the ones it accepts.
-- Pause, resume (also after a restart of the payload), retry, and a new link for a download whose link expired.
-- Cancelling a download deletes what was downloaded.
-- A history of finished and cancelled downloads, where each file can be moved or deleted.
-- Takes page links of Pixeldrain, MediaFire, Google Drive, Dropbox and GitHub.
-- Takes a "Copy as cURL" command, or a cookie and other headers, for sites that ask for a login.
-- Speed limit and favourite folders.
+- Pause, resume (also after a restart of the payload), retry, and a new link for a download whose link expired. Cancelling deletes what was downloaded.
+- Several links at once, one per line.
+- Saves to the console or straight to an external drive, with favourite folders and a speed limit.
+- A history of finished and cancelled downloads, where each file can be extracted, moved or deleted.
 - Asks the console to stay awake while it works.
-- Extracts zip, rar, 7z, tar, tar.gz and tar.xz on the console, with a password and in parts, into a new subfolder or straight into the folder you pick. It checks first that everything fits and never replaces a file. Solid archives in the old RAR4 format are not supported.
-- File manager on `/data`, USB drives (`/mnt/usb0` to `/mnt/usb7`) and `/mnt/ext0` and `/mnt/ext1`: browse, new folder, rename, copy, move, delete. Deleting always asks first, and the PS5 has no recycle bin.
-- English and Portuguese.
 
-For other sites, use the link of the file itself, not of the page it is on: a link that opens a page is refused with a message saying what to do.
+Archives:
 
-Direct HTTP and HTTPS links work, including file hosts whose download link you get in the browser (solve the captcha on your phone or PC, then paste the direct link). Torrents and Mega do not.
+- Extracts zip, rar, 7z, tar, tar.gz and tar.xz on the console, also with a password or split in parts.
+- Extracts into a new subfolder or straight into the folder you pick. It checks first that everything fits and never replaces a file.
+- Solid archives in the old RAR4 format are not supported.
+
+Files:
+
+- Browse, create folders, rename, copy, move and delete on `/data`, USB drives (`/mnt/usb0` to `/mnt/usb7`), `/mnt/ext0` and `/mnt/ext1`.
+- Deleting always asks first. The PS5 has no recycle bin.
+
+The page is in English and Portuguese.
+
+## Which links work
+
+- Direct HTTP and HTTPS links to a file. On file hosts with a captcha, solve it on your phone or PC, then paste the direct link.
+- Page links of Pixeldrain, MediaFire, Google Drive, Dropbox and GitHub.
+- Sites that ask for a login: paste a "Copy as cURL" command, or fill in a cookie and other headers.
+
+A link that opens any other page is refused with a message saying what to do. Torrents and Mega do not work.
 
 ## Good to know
 
