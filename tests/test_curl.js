@@ -2,7 +2,7 @@
 "use strict";
 const fs = require("fs");
 const html = fs.readFileSync(__dirname + "/../web/index.html", "utf8");
-const from = html.indexOf("function shellWords("), to = html.indexOf("const HEADER_FIELDS");
+const from = html.indexOf("function shellWords("), to = html.indexOf("function addMsg(");
 const t = (key) => key;
 const { parseCurl, readLinks } = new Function("t", html.slice(from, to) + "; return { parseCurl: parseCurl, readLinks: readLinks };")(t);
 

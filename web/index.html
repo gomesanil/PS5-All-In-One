@@ -51,7 +51,6 @@ textarea { min-height: 92px; resize: vertical; word-break: break-all; }
 .fav { display: inline-flex; border: 1px solid var(--line); border-radius: 99px; overflow: hidden; background: var(--soft); max-width: 100%; }
 .fav button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: .88em; padding: 6px 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fav button.x { color: var(--mute); padding: 6px 12px 6px 2px; flex: none; }
-details.adv { margin-top: 12px; } details.adv summary { cursor: pointer; font-weight: 600; font-size: .9em; }
 .hint { color: var(--mute); font-size: .85em; margin: 4px 0 0; }
 .msg { margin: 10px 0 0; font-size: .9em; }
 .msg.bad, .err { color: var(--bad); } .msg.ok { color: var(--ok); }
@@ -156,14 +155,6 @@ pre.log { margin: 0; max-height: 70vh; overflow: auto; font: 12px/1.4 ui-monospa
           <select id="limit"></select>
         </div>
       </div>
-      <details class="adv" id="adv">
-        <summary data-t="advanced"></summary>
-        <p class="hint" data-t="advanced_hint"></p>
-        <label for="h-cookie">Cookie</label><input type="text" id="h-cookie" spellcheck="false" autocomplete="off">
-        <label for="h-auth">Authorization</label><input type="text" id="h-auth" spellcheck="false" autocomplete="off">
-        <label for="h-referer">Referer</label><input type="text" id="h-referer" spellcheck="false" autocomplete="off">
-        <label for="h-agent">User-Agent</label><input type="text" id="h-agent" spellcheck="false" autocomplete="off">
-      </details>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="start" data-t="download"></button></div>
       <p class="msg" id="add-msg" hidden></p>
     </div>
@@ -267,8 +258,7 @@ const I18N = {
     delete_after: "Delete the archive when everything was extracted and checked", password_t: "Password of \"{name}\"",
     password_hint: "It is only used for this extraction. It is not saved.", wrong_password: "Wrong password. Try again.",
     job_extract: "Extracting", added_n: "{n} downloads added.", bad_link: "Link {n}: {error}",
-    advanced: "For sites that ask for a login", advanced_hint: "Easiest: in Chrome or Edge on a PC, start the download, open DevTools (F12), Network tab, right-click the download, Copy as cURL, and paste it in the link box. Or fill in the fields below. They go only to the link's own site and are forgotten when the download ends.",
-    headers_one: "With these fields filled in, add one link at a time.", curl_bad: "This cURL command could not be read. Copy it again: Copy as cURL (cmd) or Copy as cURL (bash).",
+    curl_bad: "This cURL command could not be read. Copy it again: Copy as cURL (cmd) or Copy as cURL (bash).",
     curl_post: "This command sends a form (POST). Copy the one of the download itself.",
     limit: "Speed limit", no_limit: "No limit", fav_add: "Add to favourites", fav_remove: "Remove from favourites",
     page_error: "This link opens a web page, not the file, or it has expired. Open it in your browser, press that site's download button, copy the link of the download itself (in the browser's downloads list: copy download link) and paste it in \"New link\".",
@@ -313,8 +303,7 @@ const I18N = {
     delete_after: "Apagar o compactado quando tudo for extraído e conferido", password_t: "Senha de \"{name}\"",
     password_hint: "É usada só nesta extração. Não fica salva.", wrong_password: "Senha errada. Tente de novo.",
     job_extract: "Extraindo", added_n: "{n} downloads adicionados.", bad_link: "Link {n}: {error}",
-    advanced: "Para sites que pedem login", advanced_hint: "Mais fácil: no Chrome ou Edge do PC, comece o download, abra o DevTools (F12), aba Rede, botão direito no download, Copiar como cURL, e cole na caixa do link. Ou preencha os campos abaixo. Eles só vão para o site do próprio link e são esquecidos quando o download termina.",
-    headers_one: "Com estes campos preenchidos, adicione um link por vez.", curl_bad: "Não deu para ler este comando cURL. Copie de novo: Copiar como cURL (cmd) ou Copiar como cURL (bash).",
+    curl_bad: "Não deu para ler este comando cURL. Copie de novo: Copiar como cURL (cmd) ou Copiar como cURL (bash).",
     curl_post: "Este comando envia um formulário (POST). Copie o do download em si.",
     limit: "Limite de velocidade", no_limit: "Sem limite", fav_add: "Favoritar pasta", fav_remove: "Tirar das favoritas",
     page_error: "Este link abre uma página, não o arquivo, ou já venceu. Abra ele no navegador, aperte o botão de baixar do site, copie o link do download em si (na lista de downloads do navegador: copiar link do download) e cole em \"Novo link\".",
@@ -721,7 +710,6 @@ function parseCurl(text) {
 function readLinks(text) {
   return /^curl(\.exe)?\s/i.test(text) ? [parseCurl(text)] : text.split(/\s+/).map(function (u) { return { url: u }; });
 }
-const HEADER_FIELDS = ["cookie", "auth", "referer", "agent"];
 
 function addMsg(text, bad) { const m = $("add-msg"); m.hidden = !text; m.textContent = text || ""; m.className = "msg " + (bad ? "bad" : "ok"); }
 $("start").onclick = async function () {
@@ -731,20 +719,13 @@ $("start").onclick = async function () {
   $("start").disabled = true;
   try {
     const links = readLinks(url), left = [];
-    let error = "", typed = false;
-    HEADER_FIELDS.forEach(function (f) {
-      const v = $("h-" + f).value.trim();
-      if (v) { typed = true; links[0][f] = v; }
-    });
-    if (typed && links.length > 1) throw new Error(t("headers_one"));
+    let error = "";
     for (let i = 0; i < links.length; i++) {
       try { await api("POST", "/api/downloads", Object.assign({ dir: dlFolder, connections: parseInt($("conns").value, 10) }, links[i])); }
       catch (e) { left.push(links.length > 1 ? links[i].url : url); error = links.length > 1 ? t("bad_link", { n: i + 1, error: e.message }) : e.message; }
     }
     $("url").value = left.join("\n");
     if (error) throw new Error(error);
-    HEADER_FIELDS.forEach(function (f) { $("h-" + f).value = ""; });
-    $("adv").open = false;
     addMsg(links.length > 1 ? t("added_n", { n: links.length }) : t("added"), false);
     setTimeout(function () { addMsg(""); }, 3000);
     poll();
