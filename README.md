@@ -4,6 +4,8 @@ A payload for jailbroken PS5 consoles. Paste a link on a web page served by the 
 
 Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/releases/latest). Tutorial em português: [imagem passo a passo](docs/images/tutorial-pt.png).
 
+If PS5 Download Manager helps you, you can support it on [Buy Me a Coffee](https://buymeacoffee.com/jpemendonca), or with Pix on [LivePix](https://livepix.gg/jpemendonca) from Brazil.
+
 ## How to use it
 
 1. Send `PS5-Download-Manager.elf` to the PS5 with your payload loader and start it. A notification shows the address of the page.
