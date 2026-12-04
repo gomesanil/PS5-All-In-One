@@ -42,6 +42,7 @@
 #define MAX_FILES    6
 #define MIN_FILE     (1024 * 1024)
 #define MAX_OLD      2048
+#define MAX_TAKEN    64
 #define OLD_MS       15000       /* the most the links already there may take to read */
 
 enum { C_IDLE, C_OPENING, C_WATCHING, C_CHOOSE, C_ADDED, C_FAILED, C_CANCELLED };
@@ -80,6 +81,8 @@ static struct {
 static int g_nwait;
 static uint64_t g_old[MAX_OLD];   /* links that were in the browser before the page opened */
 static int g_nold, g_reading_old;
+static uint64_t g_taken[MAX_TAKEN];  /* files found before, kept while the payload runs */
+static int g_ntaken;
 
 /* ---------- links in bytes ---------- */
 
@@ -240,6 +243,9 @@ static void note_link(void *ctx, const char *link)
     for (int i = 0; i < g_nold; i++)
         if (g_old[i] == h) return;
     if (g_reading_old) {
+        /* A file found here before is still in the browser when the same page is opened again */
+        for (int i = 0; i < MAX_TAKEN && i < g_ntaken; i++)
+            if (g_taken[i] == h) return;
         if (g_nold < MAX_OLD) g_old[g_nold++] = h;
         return;
     }
@@ -312,6 +318,7 @@ static int try_links(const char *page, int insecure)
             s->again = ++s->tries < 3 ? now_ms() + RETRY_MS : -1;
             if (!is_file(g_wait[i].url, score, page, insecure, &f)) continue;
             s->again = -1;
+            g_taken[g_ntaken++ % MAX_TAKEN] = h;
             pthread_mutex_lock(&g_lock);
             int known = g_c.nfile == MAX_FILES;
             for (int k = 0; k < g_c.nfile; k++)
