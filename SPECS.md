@@ -225,6 +225,8 @@ GitHub releases on `jpemendonca/PS5-Download-Manager`. Asset: `PS5-Download-Mana
 
 ## Decisions
 
+- **2026-12-04: free space is checked before an installation** (maintainer). Games go to the console's own storage (`/user`), so a package is refused when it does not fit there with 512 MB to spare, both when it is queued and when its turn comes. The page shows the space left after it, as ProsperoMgr does. Downloads and extractions already checked their space; their message is now shown in the user's language.
+
 - **2026-12-03: a page opens without asking, one link at a time in the box, and the log out of the tabs** (maintainer, after testing b16: the question and the error got in the way). The log is a small button at the bottom of the page. PKGs can be deleted from the Install PKG tab, after the usual confirmation.
 - **2026-12-03: PKGs are installed here** (maintainer), from inside our own process. ProsperoMgr starts a helper through the ELF loader on port 9021 instead, which would not work without that loader.
 - **2026-12-03: the link of an open page is found by reading the browser's memory** (maintainer, told what it reads and that hosts the site produced are asked). Read only, for 2 minutes, for a link the user gave.

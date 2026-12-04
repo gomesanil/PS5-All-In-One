@@ -30,6 +30,8 @@ TREE = {
     "/data/readme.txt": {"dir": False, "size": 2048},
     "/mnt/usb0": {"dir": True},
     "/mnt/usb0/backup": {"dir": True},
+    "/mnt/usb0/games": {"dir": True},
+    "/mnt/usb0/games/big-game.pkg": {"dir": False, "size": int(60.1 * GB)},
 }
 DOWNLOADS = [
     {"id": 1, "name": "my-homebrew.zip", "host": "files.example.org", "dir": "/data/games", "state": "running",
@@ -51,9 +53,13 @@ def pkg(path, name, kind, size):
 
 
 FOUND = [pkg("/data/homebrew/store.pkg", "Homebrew Store", "game", 48 * 1024 ** 2),
-         pkg("/data/homebrew/store-update.pkg", "Homebrew Store", "update", 12 * 1024 ** 2)]
+         pkg("/data/homebrew/store-update.pkg", "Homebrew Store", "update", 12 * 1024 ** 2),
+         pkg("/mnt/usb0/games/big-game.pkg", "Big Game", "game", int(60.1 * GB))]
+PKG_FREE = 42 * GB  # free on the console, for the installations
 INSTALLS = [dict(pkg("/mnt/usb0/backup/old.pkg", "Old Homebrew", "game", 3 * GB), id=1, state="failed", time=int(START), got=0, total=0,
-                 code=0x80b21104, error="space")]
+                 code=0x80b21104, error="space"),
+            dict(pkg("/data/homebrew/store.pkg", "Homebrew Store", "game", 48 * 1024 ** 2), id=2, state="done", time=int(START), got=0,
+                 total=0, code=0, error="")]
 SCANNED = False
 PHONE = 0
 EXTRACTIONS = [
@@ -178,7 +184,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/extractions":
                 return self.send(200, {"extractions": EXTRACTIONS})
             if u.path == "/api/pkg":
-                return self.send(200, {"installs": INSTALLS, "scanning": False, "scanned": SCANNED, "found": FOUND if SCANNED else []})
+                return self.send(200, {"installs": INSTALLS, "free": PKG_FREE, "margin": 512 * 1024 ** 2, "scanning": False, "scanned": SCANNED, "found": FOUND if SCANNED else []})
             if u.path == "/api/fs/roots":
                 return self.send(200, {"roots": roots()})
             if u.path == "/api/fs/list":
@@ -250,6 +256,8 @@ class H(BaseHTTPRequestHandler):
                 known = next((f for f in FOUND if f["path"] == b["path"]), None)
                 if not known:
                     return self.send(409, {"ok": False, "error": "this file is not a package the PS5 can install"})
+                if known["size"] + 512 * 1024 ** 2 > PKG_FREE:
+                    return self.send(409, {"ok": False, "error": "not enough space on the PS5: needs %.2f GB, %.2f GB free" % (known["size"] / GB, PKG_FREE / GB)})
                 INSTALLS.insert(0, dict(known, id=max([i["id"] for i in INSTALLS] or [0]) + 1, state="waiting", time=int(time.time()), got=0,
                                         total=0, code=0, error=""))
                 return self.send(200, {"ok": True})

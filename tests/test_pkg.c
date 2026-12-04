@@ -195,6 +195,23 @@ static void test_exhistory_follows_the_files(void)
     check(exhist_remove(1) && !exhist_remove(1) && !says(exhist_json, "\"id\":1,"), "a record can be dropped");
 }
 
+static void test_pkg_install_bigger_than_free_space_refused(void)
+{
+    /* arrange */
+    char big[400], err[200] = "";
+    snprintf(big, sizeof(big), "%s/big.pkg", g_root);
+    make_ps4(big, "Too Big", "gd");
+    int sparse = truncate(big, 8LL << 40) == 0;
+    pkg_init(g_root);
+    /* act */
+    int queued = pkg_install(big, err, sizeof(err));
+    /* assert */
+    check(sparse && !queued && strstr(err, "not enough space"), "a package larger than the free space is not queued");
+    check(says(pkg_json, "\"free\":") && !says(pkg_json, "\"free\":-1"), "the free space is told to the page");
+    pkg_stop();
+    unlink(big);
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/ps5dm-pkg-XXXXXX", cmd[300];
@@ -204,6 +221,7 @@ int main(void)
     fs_set_roots(roots, 1);
     test_pkg_read_tells_games_updates_and_dlc();
     test_pkg_install_game_goes_before_its_update();
+    test_pkg_install_bigger_than_free_space_refused();
     test_exhistory_follows_the_files();
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     int r = system(cmd);

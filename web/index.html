@@ -639,6 +639,10 @@ const I18N = {
     pkg_waiting: "in line", pkg_installing: "installing", pkg_done: "installed", pkg_failed: "not installed", pkg_unknown: "unknown",
     pkg_take_off: "Take off the list", pkg_again: "Install again",
     pkg_e_space: "There is no room on the PS5. Free some space and install again.",
+    pkg_room: "Needs {need} · {free} free on the PS5 · {after} left after installing",
+    pkg_no_room: "It does not fit on the PS5: it needs {need} and there are {free} free. Free up {short} to install it.",
+    pkg_can_delete: "Installed. You can now delete the PKG to free {size}.",
+    no_space: "Not enough space: it needs {need} and there are {free} free.",
     pkg_e_refused: "The PS5 refused it. This same game or update may already be there, or an earlier installation is still finishing.",
     pkg_e_installer: "The PS5's installer refused it (code {code}).",
     pkg_e_gone: "The file is no longer there.",
@@ -704,6 +708,10 @@ const I18N = {
     pkg_waiting: "na fila", pkg_installing: "instalando", pkg_done: "instalado", pkg_failed: "não instalado", pkg_unknown: "sem resposta",
     pkg_take_off: "Tirar da lista", pkg_again: "Instalar de novo",
     pkg_e_space: "Não há espaço no PS5. Libere espaço e instale de novo.",
+    pkg_room: "Precisa de {need} · {free} livres no PS5 · sobram {after} depois de instalar",
+    pkg_no_room: "Não cabe no PS5: precisa de {need} e há {free} livres. Libere {short} para instalar.",
+    pkg_can_delete: "Instalado. Agora você pode excluir o PKG para liberar {size}.",
+    no_space: "Sem espaço: precisa de {need} e há {free} livres.",
     pkg_e_refused: "O PS5 recusou. Este mesmo jogo ou atualização já pode estar lá, ou uma instalação anterior ainda está terminando.",
     pkg_e_installer: "O instalador do PS5 recusou (código {code}).",
     pkg_e_gone: "O arquivo não está mais lá.",
@@ -1196,7 +1204,7 @@ function renderDownloads() {
     if (d.state === "running" || d.accepted) stats.appendChild(stat(t("conns"), c));
     stats.appendChild(stat(t("saved_in"), d.dir));
     box.appendChild(stats);
-    if (d.state === "failed" && d.error && !page) box.appendChild(el("p", "msg bad", d.page_error ? t("page_error") : d.error));
+    if (d.state === "failed" && d.error && !page) box.appendChild(el("p", "msg bad", d.page_error ? t("page_error") : errText(d.error)));
     const a = el("div", "actions");
     const id = d.id;
     if (d.state === "running" || d.state === "queued") a.appendChild(actionBtn(t("pause"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/pause"); }); }));
@@ -1272,7 +1280,7 @@ function renderExtractions() {
     title.appendChild(el("span", "badge " + x.state, t("ex_" + x.state)));
     box.appendChild(title);
     box.appendChild(el("p", "hint", fmtDate(x.time) + " · " + x.out));
-    if (x.state === "failed" && x.error) box.appendChild(el("p", "msg bad", x.code === "exists" ? t("exists", { name: x.error }) : x.error));
+    if (x.state === "failed" && x.error) box.appendChild(el("p", "msg bad", x.code === "exists" ? t("exists", { name: x.error }) : errText(x.error)));
     if (x.state === "done" && x.pkgs.length) {
       const ul = el("ul", "pkgs");
       x.pkgs.forEach(function (p) {
@@ -1307,10 +1315,23 @@ async function installPkgs(paths) {
   const errors = [];
   for (let i = 0; i < paths.length; i++) {
     try { await api("POST", "/api/pkg/install", { path: paths[i] }); }
-    catch (e) { errors.push(baseName(paths[i]) + ": " + e.message); }
+    catch (e) { errors.push(baseName(paths[i]) + ": " + errText(e.message)); }
   }
   if (errors.length < paths.length) { selected = {}; showTab("pkg"); window.scrollTo(0, 0); }
   if (errors.length) modal({ title: t("pkg_failed"), items: errors, no: null });
+}
+/* The PS5 says these in English; the page says them in the user's language */
+function errText(s) {
+  const m = /^not enough space(?: on the PS5)?: needs (.+), (.+) free$/.exec(s || "");
+  return m ? t("no_space", { need: m[1], free: m[2] }) : s;
+}
+/* What is left on the console after installing p, and whether it fits */
+function pkgRoom(p) {
+  const free = pkgData.free, margin = pkgData.margin || 0;
+  if (!(free >= 0) || !(p.size > 0)) return null;
+  const fits = p.size + margin <= free;
+  return { fits: fits, text: fits ? t("pkg_room", { need: fmtBytes(p.size), free: fmtBytes(free), after: fmtBytes(free - p.size) })
+    : t("pkg_no_room", { need: fmtBytes(p.size), free: fmtBytes(free), short: fmtBytes(p.size + margin - free) }) };
 }
 async function deletePkg(path) {
   const ok = await modal({ title: t("confirm_delete_t"), text: t("confirm_delete"), items: [path], yes: t("yes_delete"), danger: true });
@@ -1339,7 +1360,10 @@ function renderPkg() {
     box.appendChild(el("p", "hint", (p.state === "done" ? fmtDate(p.time) + " · " : "") + pkgFacts(p)));
     if (p.error) box.appendChild(el("p", "msg bad", t("pkg_e_" + p.error, { code: "0x" + (p.code >>> 0).toString(16) })));
     if (p.state === "failed" && p.error !== "gone") a.appendChild(actionBtn(t("pkg_again"), function () { installPkgs([p.path]); }, "primary"));
-    if (p.state === "done" && there[p.path] && !busy[p.path]) a.appendChild(actionBtn(t("pkg_delete"), function () { deletePkg(p.path); }, "danger"));
+    if (p.state === "done" && there[p.path] && !busy[p.path]) {
+      box.appendChild(el("p", "msg ok", t("pkg_can_delete", { size: fmtBytes(p.size) })));
+      a.appendChild(actionBtn(t("pkg_delete"), function () { deletePkg(p.path); }, "danger"));
+    }
     if (p.state !== "installing") a.appendChild(actionBtn(t("pkg_take_off"), function () {
       act(async function () { await api("DELETE", "/api/pkg/" + p.id); await loadPkg(); });
     }));
@@ -1355,8 +1379,11 @@ function renderPkg() {
     if (installed[p.path]) title.appendChild(el("span", "badge done", t("pkg_done")));
     box.appendChild(title);
     box.appendChild(el("p", "hint", pkgFacts(p)));
+    const room = installed[p.path] || busy[p.path] ? null : pkgRoom(p);
+    if (installed[p.path]) box.appendChild(el("p", "msg ok", t("pkg_can_delete", { size: fmtBytes(p.size) })));
+    else if (room) box.appendChild(el("p", room.fits ? "hint" : "msg bad", room.text));
     const go = actionBtn(t("install"), function () { installPkgs([p.path]); }, "primary");
-    go.disabled = !!busy[p.path];
+    go.disabled = !!busy[p.path] || (room && !room.fits);
     a.appendChild(go);
     a.appendChild(actionBtn(t("open_folder"), function () { showTab("fs"); openFolder(parentOf(p.path)); }));
     const del = actionBtn(t("pkg_delete"), function () { deletePkg(p.path); }, "danger");
@@ -1612,7 +1639,7 @@ function renderJob() {
   const pct = j.total > 0 ? Math.min(100, j.done * 100 / j.total) : 0;
   let text;
   if (j.state === "running") text = name + " " + (j.op === "delete" ? j.done + "/" + j.total : fmtBytes(j.done) + " / " + fmtBytes(j.total)) + (j.current ? " · " + j.current : "");
-  else text = j.state === "done" ? t("job_done") : j.state === "failed" ? j.code === "exists" ? t("exists", { name: j.error }) : t("job_failed", { error: j.error }) : t("job_cancelled");
+  else text = j.state === "done" ? t("job_done") : j.state === "failed" ? j.code === "exists" ? t("exists", { name: j.error }) : t("job_failed", { error: errText(j.error) }) : t("job_cancelled");
   $("job-text").textContent = text;
   $("job-cancel").hidden = j.state !== "running";
   $("job-bar").className = "bar " + (j.state === "running" ? "active" : j.state === "done" ? "done" : "failed");

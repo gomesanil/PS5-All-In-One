@@ -28,6 +28,7 @@
 #define POLL_MS        3000
 #define SILENT_POLLS   20        /* this many without an answer, and how it went is not known */
 #define PLAYABLE_MS    30000     /* "playable" with everything copied for this long is the end */
+#define ROOM_MARGIN    (512LL * 1024 * 1024)  /* left free on the console after an installation */
 
 #define ERR_SPACE      0x80b21104u
 #define ERR_SPACE_2    0x80a30002u
@@ -64,7 +65,7 @@ static int g_n;
 static found_t g_found[MAX_FOUND];
 static int g_nfound;
 static volatile int g_scanning, g_scanned, g_running;
-static char g_file[FS_PATH_MAX + 32];
+static char g_file[FS_PATH_MAX + 32], g_dir[FS_PATH_MAX];
 static pthread_t g_thread, g_scan_thread;
 static int g_has_scan;
 
@@ -379,6 +380,27 @@ static void info_json(jb_t *b, const char *path, const pkg_info_t *i)
     jb_printf(b, ",\"kind\":\"%s\",\"size\":%lld", i->kind, i->size);
 }
 
+/* Free bytes where games are installed: the console's own storage. -1 when it is not known. */
+static long long install_free(void)
+{
+#ifdef __PROSPERO__
+    long long f = fs_free_bytes("/user");
+    return f >= 0 ? f : fs_free_bytes("/data");
+#else
+    return fs_free_bytes(g_dir);
+#endif
+}
+
+/* 0, with the reason in err, when the package does not fit on the console */
+static int room_for(long long size, char *err, size_t errn)
+{
+    long long have = install_free();
+    if (have < 0 || size + ROOM_MARGIN <= have) return 1;
+    snprintf(err, errn, "not enough space on the PS5: needs %.2f GB, %.2f GB free", (double)size / 1073741824.0,
+             (double)have / 1073741824.0);
+    return 0;
+}
+
 static void jobs_json(jb_t *b, int newest_first)
 {
     jb_printf(b, "\"installs\":[");
@@ -499,12 +521,16 @@ static const char *why(unsigned code)
 static void submit(const job_t *copy)
 {
     char cid[49] = "";
+    char err[160];
     struct stat st;
-    int gone = stat(copy->path, &st) != 0, code = gone ? 0 : installer_submit(copy, cid, sizeof(cid));
+    /* Another installation may have taken the room since this one was queued */
+    int gone = stat(copy->path, &st) != 0, full = !gone && !room_for(copy->info.size, err, sizeof(err));
+    int code = gone || full ? 0 : installer_submit(copy, cid, sizeof(cid));
+    if (full) log_line("pkg: %s: %s", file_name(copy), err);
     pthread_mutex_lock(&g_lock);
     job_t *j = find_locked(copy->id);
-    if (j && (gone || code)) {
-        finish_locked(j, P_FAILED, gone ? "gone" : why((unsigned)code), (unsigned)code);
+    if (j && (gone || full || code)) {
+        finish_locked(j, P_FAILED, gone ? "gone" : full ? "space" : why((unsigned)code), (unsigned)code);
     } else if (j) {
         if (cid[0]) snprintf(j->info.content_id, sizeof(j->info.content_id), "%s", cid);
         j->silent = 0;
@@ -575,6 +601,7 @@ int pkg_init(const char *state_dir)
 {
     pthread_mutex_lock(&g_lock);
     snprintf(g_file, sizeof(g_file), "%s/pkg.json", state_dir);
+    snprintf(g_dir, sizeof(g_dir), "%s", state_dir);
     load_locked();
     pthread_mutex_unlock(&g_lock);
     g_running = 1;
@@ -602,6 +629,10 @@ int pkg_install(const char *path, char *err, size_t errn)
         return 0;
     }
     if (!pkg_read(real, &info, err, errn)) return 0;
+    if (!room_for(info.size, err, errn)) {
+        log_line("pkg: %s refused: %s", strrchr(real, '/') + 1, err);
+        return 0;
+    }
     pthread_mutex_lock(&g_lock);
     int max = 0, there = 0;
     for (int i = 0; i < g_n; i++) {
@@ -699,6 +730,7 @@ void pkg_json(jb_t *b)
     pthread_mutex_lock(&g_lock);
     jb_printf(b, "{");
     jobs_json(b, 1);
+    jb_printf(b, ",\"free\":%lld,\"margin\":%lld", install_free(), ROOM_MARGIN);
     jb_printf(b, ",\"scanning\":%s,\"scanned\":%s,\"found\":[", g_scanning ? "true" : "false", g_scanned ? "true" : "false");
     for (int i = 0; i < g_nfound; i++) {
         jb_printf(b, "%s{", i ? "," : "");
