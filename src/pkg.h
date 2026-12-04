@@ -23,6 +23,9 @@ int pkg_init(const char *state_dir);
 /* Stops that thread. */
 void pkg_stop(void);
 
+/* Writes what the package at path is and the free space for it, for the page to confirm. Returns 0 with err set. */
+int pkg_check(const char *path, jb_t *b, char *err, size_t errn);
+
 /* Queues a package for the PS5's own installer. Returns 0 with err set. */
 int pkg_install(const char *path, char *err, size_t errn);
 

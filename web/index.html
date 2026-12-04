@@ -212,6 +212,10 @@ select option { background: #0f172a; color: #f1f5ff; }
 .msg { margin: 10px 0 0; font-size: .9em; }
 .msg.bad, .err { color: var(--bad); }
 .msg.ok { color: var(--ok); }
+.room .bar { margin: 14px 0 12px; }
+.room-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.room-grid > div { display: flex; flex-direction: column; gap: 2px; }
+.room-grid b { font-family: ui-monospace, Consolas, monospace; }
 .folder {
   font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .88em;
   padding: 11px 14px; background: rgba(5, 9, 20, .72); border: 1px solid var(--line);
@@ -640,6 +644,8 @@ const I18N = {
     pkg_take_off: "Take off the list", pkg_again: "Install again",
     pkg_e_space: "There is no room on the PS5. Free some space and install again.",
     pkg_room: "Needs {need} · {free} free on the PS5 · {after} left after installing",
+    pkg_confirm_one: "Install this package?", pkg_confirm_many: "Install {n} packages?",
+    room_need: "Needs", room_free: "Free now", room_after: "Free after", pkg_room_unknown: "The PS5's free space could not be read.",
     pkg_no_room: "It does not fit on the PS5: it needs {need} and there are {free} free. Free up {short} to install it.",
     pkg_can_delete: "Installed. You can now delete the PKG to free {size}.",
     no_space: "Not enough space: it needs {need} and there are {free} free.",
@@ -709,6 +715,8 @@ const I18N = {
     pkg_take_off: "Tirar da lista", pkg_again: "Instalar de novo",
     pkg_e_space: "Não há espaço no PS5. Libere espaço e instale de novo.",
     pkg_room: "Precisa de {need} · {free} livres no PS5 · sobram {after} depois de instalar",
+    pkg_confirm_one: "Instalar este pacote?", pkg_confirm_many: "Instalar {n} pacotes?",
+    room_need: "Precisa", room_free: "Livre agora", room_after: "Livre depois", pkg_room_unknown: "Não deu para ler o espaço livre do PS5.",
     pkg_no_room: "Não cabe no PS5: precisa de {need} e há {free} livres. Libere {short} para instalar.",
     pkg_can_delete: "Instalado. Agora você pode excluir o PKG para liberar {size}.",
     no_space: "Sem espaço: precisa de {need} e há {free} livres.",
@@ -1311,8 +1319,38 @@ async function scanPkg() {
   try { await api("POST", "/api/pkg/scan"); } catch (e) { return; }
   loadPkg();
 }
-async function installPkgs(paths) {
-  const errors = [];
+/* Asks before installing, with what the packages need and what the PS5 keeps free after them */
+async function confirmInstall(paths) {
+  const pkgs = [], errors = [];
+  let need = 0, free = -1, margin = 0;
+  for (let i = 0; i < paths.length; i++) {
+    try { const c = await api("POST", "/api/pkg/check", { path: paths[i] }); pkgs.push(c); need += c.size; free = c.free; margin = c.margin || 0; }
+    catch (e) { errors.push(baseName(paths[i]) + ": " + errText(e.message)); }
+  }
+  if (!pkgs.length) { modal({ title: t("pkg_failed"), items: errors, no: null }); return []; }
+  const known = free >= 0, fits = !known || need + margin <= free, box = el("div", "room");
+  if (known) {
+    const bar = el("div", "bar" + (fits ? "" : " failed")), fill = el("div");
+    fill.style.width = (free > 0 ? Math.min(100, Math.max(2, need * 100 / free)) : 100) + "%";
+    bar.appendChild(fill); box.appendChild(bar);
+    const grid = el("div", "room-grid");
+    [[t("room_need"), fmtBytes(need)], [t("room_free"), fmtBytes(free)], [t("room_after"), fits ? fmtBytes(free - need) : "—"]].forEach(function (r) {
+      const c = el("div"); c.appendChild(el("span", "hint", r[0])); c.appendChild(el("b", "", r[1])); grid.appendChild(c);
+    });
+    box.appendChild(grid);
+    if (!fits) box.appendChild(el("p", "msg bad", t("pkg_no_room", { need: fmtBytes(need), free: fmtBytes(free), short: fmtBytes(need + margin - free) })));
+  } else box.appendChild(el("p", "hint", t("pkg_room_unknown")));
+  errors.forEach(function (e) { box.appendChild(el("p", "msg bad", e)); });
+  const ok = await modal({
+    title: pkgs.length === 1 ? t("pkg_confirm_one") : t("pkg_confirm_many", { n: pkgs.length }),
+    items: pkgs.map(function (c) { return [c.name || baseName(c.path), t("pkg_kind_" + c.kind), c.version ? "v" + c.version : "", fmtBytes(c.size)].filter(Boolean).join(" · "); }),
+    node: box, yes: fits ? t("install") : t("back"), no: fits ? undefined : null
+  });
+  return ok && fits ? pkgs.map(function (c) { return c.path; }) : [];
+}
+async function installPkgs(asked) {
+  const errors = [], paths = await confirmInstall(asked);
+  if (!paths.length) return;
   for (let i = 0; i < paths.length; i++) {
     try { await api("POST", "/api/pkg/install", { path: paths[i] }); }
     catch (e) { errors.push(baseName(paths[i]) + ": " + errText(e.message)); }

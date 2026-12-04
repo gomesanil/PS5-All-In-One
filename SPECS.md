@@ -176,6 +176,7 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `DELETE /api/extractions/<id>` | Drop a record; the files stay |
 | `GET /api/pkg` | `installs` (state `waiting`, `installing`, `done`, `failed`, `unknown`; `error` `space`, `refused`, `installer`, `gone`, `unknown`, with the installer's `code`) and the packages `found` by the last scan |
 | `POST /api/pkg/scan` | Look for packages in the roots |
+| `POST /api/pkg/check` | `{path}`. What the package is (`name`, `kind`, `version`, `size`) and the console's `free` and `margin`, for the page to confirm |
 | `POST /api/pkg/install` | `{path}`. Puts a package in line. |
 | `DELETE /api/pkg/<id>` | Takes one off the list, unless the PS5 is installing it |
 | `POST /api/catch` | `{download}`: open the page of a failed download on the PS5 again and look for the link |
@@ -225,7 +226,7 @@ GitHub releases on `jpemendonca/PS5-Download-Manager`. Asset: `PS5-Download-Mana
 
 ## Decisions
 
-- **2026-12-04: free space is checked before an installation** (maintainer). Games go to the console's own storage (`/user`), so a package is refused when it does not fit there with 512 MB to spare, both when it is queued and when its turn comes. The page shows the space left after it, as ProsperoMgr does. Downloads and extractions already checked their space; their message is now shown in the user's language.
+- **2026-12-04: free space is checked before an installation** (maintainer). Games go to the console's own storage (`/user`), so a package is refused when it does not fit there with 512 MB to spare, both when it is queued and when its turn comes. The page shows the space left after it, as ProsperoMgr does. Every Install button first asks, in a window with what the packages need, what is free now and what will be free after; when they do not fit, the window only goes back. Downloads and extractions already checked their space; their message is now shown in the user's language.
 
 - **2026-12-03: a page opens without asking, one link at a time in the box, and the log out of the tabs** (maintainer, after testing b16: the question and the error got in the way). The log is a small button at the bottom of the page. PKGs can be deleted from the Install PKG tab, after the usual confirmation.
 - **2026-12-03: PKGs are installed here** (maintainer), from inside our own process. ProsperoMgr starts a helper through the ELF loader on port 9021 instead, which would not work without that loader.

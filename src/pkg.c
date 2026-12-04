@@ -619,6 +619,22 @@ void pkg_stop(void)
     g_has_scan = 0;
 }
 
+int pkg_check(const char *path, jb_t *b, char *err, size_t errn)
+{
+    char real[FS_PATH_MAX];
+    pkg_info_t info;
+    struct stat st;
+    if (!fs_resolve(path, real, sizeof(real)) || stat(real, &st) != 0 || !S_ISREG(st.st_mode)) {
+        snprintf(err, errn, "the package was not found in the allowed drives");
+        return 0;
+    }
+    if (!pkg_read(real, &info, err, errn)) return 0;
+    jb_printf(b, "{");
+    info_json(b, real, &info);
+    jb_printf(b, ",\"free\":%lld,\"margin\":%lld}", install_free(), ROOM_MARGIN);
+    return 1;
+}
+
 int pkg_install(const char *path, char *err, size_t errn)
 {
     char real[FS_PATH_MAX];

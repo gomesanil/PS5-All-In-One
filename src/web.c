@@ -337,6 +337,12 @@ static void api_pkg(int fd, const char *method, const char *rest, const char *bo
     } else if (!strcmp(rest, "install")) {
         int ok = json_str(body, "path", path, sizeof(path)) && pkg_install(path, err, sizeof(err));
         respond_result(fd, ok, err[0] ? err : "path is required");
+    } else if (!strcmp(rest, "check")) {
+        jb_t b;
+        jb_init(&b);
+        if (json_str(body, "path", path, sizeof(path)) && pkg_check(path, &b, err, sizeof(err))) respond_json(fd, 200, &b);
+        else respond_result(fd, 0, err[0] ? err : "path is required");
+        jb_free(&b);
     } else if (!strcmp(rest, "scan")) {
         pkg_scan();
         respond_result(fd, 1, NULL);

@@ -212,6 +212,25 @@ static void test_pkg_install_bigger_than_free_space_refused(void)
     unlink(big);
 }
 
+static void test_pkg_check_tells_size_and_free_space(void)
+{
+    /* arrange */
+    char path[400], err[200] = "";
+    snprintf(path, sizeof(path), "%s/check.pkg", g_root);
+    make_ps4(path, "Check Me", "gd");
+    jb_t b;
+    jb_init(&b);
+    /* act */
+    int ok = pkg_check(path, &b, err, sizeof(err));
+    int not_pkg = pkg_check("/nowhere/x.pkg", &b, err, sizeof(err));
+    /* assert */
+    check(ok && strstr(b.buf, "\"name\":\"Check Me\"") && strstr(b.buf, "\"size\":") && strstr(b.buf, "\"free\":")
+              && strstr(b.buf, "\"margin\":"), "the check tells the package and the free space");
+    check(!not_pkg && err[0], "a path outside the drives is refused");
+    jb_free(&b);
+    unlink(path);
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/ps5dm-pkg-XXXXXX", cmd[300];
@@ -222,6 +241,7 @@ int main(void)
     test_pkg_read_tells_games_updates_and_dlc();
     test_pkg_install_game_goes_before_its_update();
     test_pkg_install_bigger_than_free_space_refused();
+    test_pkg_check_tells_size_and_free_space();
     test_exhistory_follows_the_files();
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     int r = system(cmd);

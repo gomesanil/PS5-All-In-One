@@ -252,6 +252,11 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/pkg/scan":
                 SCANNED = True
                 return self.send(200, {"ok": True})
+            if u.path == "/api/pkg/check":
+                known = next((f for f in FOUND if f["path"] == b["path"]), None)
+                if not known:
+                    return self.send(409, {"ok": False, "error": "this file is not a package the PS5 can install"})
+                return self.send(200, dict(known, free=PKG_FREE, margin=512 * 1024 ** 2))
             if u.path == "/api/pkg/install":
                 known = next((f for f in FOUND if f["path"] == b["path"]), None)
                 if not known:
