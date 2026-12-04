@@ -41,6 +41,8 @@
 #define RETRY_MS     10000
 #define MAX_FILES    6
 #define MIN_FILE     (1024 * 1024)
+#define MAX_OLD      2048
+#define OLD_MS       15000       /* the most the links already there may take to read */
 
 enum { C_IDLE, C_OPENING, C_WATCHING, C_CHOOSE, C_ADDED, C_FAILED, C_CANCELLED };
 static const char *const k_state[] = { "idle", "opening", "watching", "choose", "added", "failed", "cancelled" };
@@ -76,6 +78,8 @@ static struct {
     int score;
 } g_wait[MAX_SEEN];              /* found in what was just read, to be asked for */
 static int g_nwait;
+static uint64_t g_old[MAX_OLD];   /* links that were in the browser before the page opened */
+static int g_nold, g_reading_old;
 
 /* ---------- links in bytes ---------- */
 
@@ -233,6 +237,12 @@ static void note_link(void *ctx, const char *link)
     int score = catch_score(page, link);
     if (!score || g_nwait == MAX_SEEN || strlen(link) >= URL_MAX_LEN) return;
     uint64_t h = hash_of(link);
+    for (int i = 0; i < g_nold; i++)
+        if (g_old[i] == h) return;
+    if (g_reading_old) {
+        if (g_nold < MAX_OLD) g_old[g_nold++] = h;
+        return;
+    }
     for (int i = 0; i < g_nseen; i++)
         if (g_seen[i].hash == h && (g_seen[i].again < 0 || now_ms() < g_seen[i].again)) return;
     for (int i = 0; i < g_nwait; i++)
@@ -400,7 +410,7 @@ static void read_slice(proc_t *p, char *page)
         kept = 0;
         while (at < e.kve_end && done < SLICE && !g_cancel) {
             size_t take = e.kve_end - at < CHUNK ? (size_t)(e.kve_end - at) : CHUNK;
-            sleep_ms(CHUNK_MS);
+            if (!g_reading_old) sleep_ms(CHUNK_MS);
             if (kernel_proc_copyout(p->pid, (intptr_t)at, buf + kept, take) != 0) {
                 kept = 0;
             } else {
@@ -444,7 +454,7 @@ static int find_browsers(proc_t *list, int max)
 static void read_slice(proc_t *p, char *page)
 {
     static unsigned char buf[65536];
-    const char *path = getenv("PS5DM_CATCH");
+    const char *path = getenv(g_reading_old ? "PS5DM_CATCH_OLD" : "PS5DM_CATCH");
     FILE *f = path ? fopen(path, "rb") : NULL;
     (void)p;
     if (f) {
@@ -457,6 +467,24 @@ static void read_slice(proc_t *p, char *page)
 #endif
 
 /* ---------- a session ---------- */
+
+/* The browser keeps the links of pages it opened before, and those are files too: payloads from
+ * GitHub were offered instead of the page's own file (PS5, 4 Dec). They are noted before the page
+ * opens, and left out. */
+static void note_old_links(char *page)
+{
+    proc_t list[MAX_PROC];
+    long long start = now_ms();
+    int n = find_browsers(list, MAX_PROC);
+    g_nold = 0;
+    g_reading_old = 1;
+    for (int i = 0; i < n; i++) {
+        do read_slice(&list[i], page);
+        while (list[i].at && !g_cancel && now_ms() - start < OLD_MS);
+    }
+    g_reading_old = 0;
+    if (n) log_line("catch: %d link(s) were in the browser already, left out (%lld ms)", g_nold, now_ms() - start);
+}
 
 static void end_locked(int state, const char *error)
 {
@@ -502,6 +530,7 @@ static void *watch(void *arg)
     insecure = g_c.insecure;
     pthread_mutex_unlock(&g_lock);
     g_nseen = g_nwait = g_tries = g_guesses = 0;
+    note_old_links(page);
     if (!open_browser(page)) {
         pthread_mutex_lock(&g_lock);
         end_locked(C_FAILED, "open");
