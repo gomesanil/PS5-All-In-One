@@ -407,6 +407,24 @@ pre.log {
 footer { text-align: center; padding-top: 8px; }
 footer button { border: 0; background: transparent; color: var(--ink-mute); font: inherit; font-size: .82em; padding: 8px 16px; border-radius: 999px; cursor: pointer; }
 footer button:hover { color: var(--ink-dim); background: rgba(255, 255, 255, .05); }
+footer .support-foot { color: #f9a8d4; }
+.support-btn {
+  font: inherit; font-size: .86em; font-weight: 600; cursor: pointer;
+  border: 1px solid rgba(244, 114, 182, .45); border-radius: 999px; padding: 6px 14px;
+  background: rgba(244, 114, 182, .12); color: #fbcfe8;
+}
+.support-btn:hover { background: rgba(244, 114, 182, .22); }
+.support { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+.support-way {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
+  border: 1px solid var(--line); border-radius: 16px; padding: 14px; background: rgba(255, 255, 255, .03);
+}
+.support-way b { font-size: 1.05em; color: #fff; }
+.support-way .qr { width: 160px; height: 160px; background: #fff; border-radius: 12px; padding: 6px; margin: 6px 0; }
+.support-way .qr svg { width: 100%; height: 100%; display: block; }
+.support-way .addr { font-family: ui-monospace, Consolas, monospace; font-size: .82em; color: var(--ink-dim); word-break: break-all; }
+.support-way a.btn { text-decoration: none; margin-top: 4px; }
+.tv .support-way .qr { width: 210px; height: 210px; }
 
 @media (max-width: 900px) {
   .dl-grid { grid-template-columns: 1fr; }
@@ -419,6 +437,9 @@ footer button:hover { color: var(--ink-dim); background: rgba(255, 255, 255, .05
   #job { top: 104px; }
 }
 @media (max-width: 640px) {
+  .support { grid-template-columns: 1fr; }
+  .support-btn { padding: 5px 10px; font-size: .8em; }
+  .support-btn [data-t] { display: none; }
   .brand { gap: 8px; }
   .logo { width: 30px; height: 30px; border-radius: 9px; }
   .logo svg { width: 17px; height: 17px; }
@@ -463,6 +484,7 @@ footer button:hover { color: var(--ink-dim); background: rgba(255, 255, 255, .05
     </nav>
 
     <div class="head-right">
+      <button id="support" class="support-btn" type="button" aria-label="Support"><span aria-hidden="true">♥</span> <span data-t="support_btn"></span></button>
       <select id="lang" class="lang-sel" aria-label="Language">
         <option value="pt">PT</option><option value="en">EN</option>
       </select>
@@ -577,7 +599,7 @@ footer button:hover { color: var(--ink-dim); background: rgba(255, 255, 255, .05
       <pre class="log" id="log"></pre>
     </div>
   </section>
-  <footer id="foot"><button id="show-log" data-t="tab_log"></button></footer>
+  <footer id="foot"><button id="support-foot" class="support-foot" data-t="support_foot"></button><button id="show-log" data-t="tab_log"></button></footer>
 </main>
 
 <div class="modal-back" id="modal" hidden>
@@ -611,6 +633,9 @@ const I18N = {
     yes_cancel: "Cancel and delete", keep: "Keep downloading", back: "Back",
     new_link_t: "New link for \"{name}\"", new_link_hint: "Paste a fresh direct link to the same file. It resumes where it stopped if the file is the same.",
     save: "Save", ok: "OK",
+    support_btn: "Support", support_foot: "Like the project? Support my work", support_t: "Like the project? Support my work",
+    support_text: "PS5 Download Manager is free. Any amount helps keep it going.", support_scan: "Point your phone's camera at one of the codes.",
+    support_livepix: "Pix, from Brazil", support_kofi: "Card or PayPal, from anywhere", support_open: "Open {name}", support_close: "Close",
     up: "Up", new_folder: "New folder", rename: "Rename", copy: "Copy",
     delete: "Delete", select_all: "Select all", select_none: "Clear", download_here: "Save downloads here", back_to: "Back to {name}", picked: "{n} selected",
     empty_folder: "This folder is empty.", free_of: "{free} free of {total}", no_roots: "No drive found.",
@@ -682,6 +707,9 @@ const I18N = {
     yes_cancel: "Cancelar e apagar", keep: "Continuar baixando", back: "Voltar",
     new_link_t: "Novo link para \"{name}\"", new_link_hint: "Cole um link direto novo do mesmo arquivo. Ele continua de onde parou se o arquivo for o mesmo.",
     save: "Salvar", ok: "OK",
+    support_btn: "Apoiar", support_foot: "Curtiu o projeto? Apoie meu trabalho", support_t: "Curtiu o projeto? Apoie meu trabalho",
+    support_text: "O PS5 Download Manager é grátis. Qualquer valor ajuda a manter o projeto.", support_scan: "Aponte a câmera do celular para um dos códigos.",
+    support_livepix: "Pix, do Brasil", support_kofi: "Cartão ou PayPal, de qualquer país", support_open: "Abrir {name}", support_close: "Fechar",
     up: "Subir", new_folder: "Nova pasta", rename: "Renomear", copy: "Copiar",
     delete: "Apagar", select_all: "Selecionar tudo", select_none: "Limpar", download_here: "Salvar downloads aqui", back_to: "Voltar para {name}", picked: "{n} selecionado(s)",
     empty_folder: "Esta pasta está vazia.", free_of: "{free} livres de {total}", no_roots: "Nenhum disco encontrado.",
@@ -970,6 +998,33 @@ function renderPhone() {
   $("phone-addr").textContent = addr.replace("http://", "");
 }
 $("by-hand").onclick = function () { byHand = true; renderPhone(); $("url").focus(); };
+
+/* ---------- ways to support the project ---------- */
+const SUPPORT = [
+  { id: "livepix", name: "LivePix", url: "https://livepix.gg/jpemendonca" },
+  { id: "kofi", name: "Ko-fi", url: "https://ko-fi.com/jpemendonca" }
+];
+function showSupport() {
+  const box = el("div", "support"), ways = lang === "pt" ? SUPPORT : SUPPORT.slice().reverse();
+  ways.forEach(function (w) {
+    const c = el("div", "support-way"), q = el("div", "qr");
+    q.innerHTML = qrSvg(w.url);
+    c.appendChild(el("b", "", w.name));
+    c.appendChild(el("span", "hint", t("support_" + w.id)));
+    c.appendChild(q);
+    c.appendChild(el("span", "addr", w.url.replace("https://", "")));
+    /* On the TV the phone does the paying: a link would only leave the page */
+    if (!TV) {
+      const a = el("a", "btn primary", t("support_open", { name: w.name }));
+      a.href = w.url; a.target = "_blank"; a.rel = "noopener";
+      c.appendChild(a);
+    }
+    box.appendChild(c);
+  });
+  modal({ title: t("support_t"), text: t("support_text") + (TV ? " " + t("support_scan") : ""), node: box, yes: t("support_close"), no: null });
+}
+$("support").onclick = showSupport;
+$("support-foot").onclick = showSupport;
 
 /* ---------- modal ---------- */
 let modalDone = null;

@@ -226,6 +226,7 @@ GitHub releases on `jpemendonca/PS5-Download-Manager`. Asset: `PS5-Download-Mana
 
 ## Decisions
 
+- **2026-12-04: a Support button on the page** (maintainer). It opens a window with LivePix (Pix, from Brazil) and Ko-fi (card or PayPal), each with a QR code drawn by the page itself and, off the TV, a link. Nothing is fetched: the user's phone opens the site. Ko-fi replaces Buy Me a Coffee, which keeps 5% of each gift.
 - **2026-12-04: free space is checked before an installation** (maintainer). Games go to the console's own storage (`/user`), so a package is refused when it does not fit there with 512 MB to spare, both when it is queued and when its turn comes. The page shows the space left after it, as ProsperoMgr does. Every Install button first asks, in a window with what the packages need, what is free now and what will be free after; when they do not fit, the window only goes back. Downloads and extractions already checked their space; their message is now shown in the user's language.
 
 - **2026-12-03: a page opens without asking, one link at a time in the box, and the log out of the tabs** (maintainer, after testing b16: the question and the error got in the way). The log is a small button at the bottom of the page. PKGs can be deleted from the Install PKG tab, after the usual confirmation.

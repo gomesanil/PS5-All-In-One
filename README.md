@@ -4,7 +4,7 @@ A payload for jailbroken PS5 consoles. Paste a link on a web page served by the 
 
 Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/releases/latest). Tutorial em português: [imagem passo a passo](docs/images/tutorial-pt.png).
 
-If PS5 Download Manager helps you, you can support it on [Buy Me a Coffee](https://buymeacoffee.com/jpemendonca), or with Pix on [LivePix](https://livepix.gg/jpemendonca) from Brazil.
+If PS5 Download Manager helps you, you can support it on [Ko-fi](https://ko-fi.com/jpemendonca), or with Pix on [LivePix](https://livepix.gg/jpemendonca) from Brazil. The Support button on the page shows both, with a QR code to scan from the TV.
 
 ## How to use it
 
