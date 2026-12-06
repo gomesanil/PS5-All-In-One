@@ -24,7 +24,7 @@ Downloads:
 - Pause, resume (also after a restart of the payload), retry, and a new link for a download whose link expired. Cancelling deletes what was downloaded.
 - A queue: more links (or batches of links) can be added while one downloads, prioritized/reordered, and up to 3 downloads can run simultaneously.
 - Optional auto-extract per download when finished, and bulk clearing of history entries.
-- Saves to the console or straight to an external drive, with favourite folders and a speed limit.
+- Saves to the console, straight to an external drive, or directly to configured SMB network shares (`smb://host/share`), with favourite folders and a speed limit.
 - A history of finished and cancelled downloads, where each file can be extracted, moved or deleted.
 - Asks the console to stay awake while it works.
 
@@ -38,13 +38,13 @@ Archives:
 
 PKGs:
 
-- Installs PKGs (one or several selected) from the Files tab, the histories, or the Install PKG tab, which scans the console/drives or a specific folder you pick. Before installing, it shows how much space the console will have left, and a package that does not fit is not installed. The PKG can be deleted there once installed, or optionally removed automatically after a confirmed install.
+- Installs PKGs (one or several selected) from the Files tab, the histories, or the Install PKG tab, which scans the console/drives, a specific folder you pick, or SMB network shares (streamed directly over the local proxy without copying the PKG to console storage first). Before installing, it shows how much space the console will have left, and a package that does not fit is not installed. The PKG can be deleted there once installed, or optionally removed automatically after a confirmed install.
 - A queue that puts the game first, then its update, then its DLC. It shows the progress, and the reason when the PS5 refuses one.
 - Says "installed" only when the PS5 says so. The PKG file is never deleted unless you ask.
 
 Files:
 
-- Browse, filter, sort, create folders, rename, copy, move, download files to your phone/PC, and delete on `/data`, USB drives (`/mnt/usb0` to `/mnt/usb7`), `/mnt/ext0` and `/mnt/ext1`.
+- Browse, filter, sort, create folders, rename, copy, move, download files to your phone/PC, and delete on `/data`, USB drives (`/mnt/usb0` to `/mnt/usb7`), `/mnt/ext0`, `/mnt/ext1`, and configured SMB network shares (`smb://host/share` with guest or username/password access).
 - Deleting always asks first. The PS5 has no recycle bin.
 
 The page (with manual light/dark theme toggle) and notifications are in English, Portuguese, Spanish, French, German, Russian and Japanese. They follow the console's language, and the page has a selector at the top.
