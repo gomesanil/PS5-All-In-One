@@ -170,6 +170,16 @@ int fs_is_root(const char *resolved)
     return 0;
 }
 
+int fs_is_dir(const char *resolved)
+{
+    if (smb_is_path(resolved)) {
+        smb_stat_t st;
+        return smb_stat(resolved, &st) && st.dir;
+    }
+    struct stat st;
+    return stat(resolved, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
 long long fs_free_bytes(const char *path)
 {
     if (smb_is_path(path)) {
@@ -779,8 +789,7 @@ static int job_start(int op, const char *const *paths, int n, const char *to, ch
         return 0;
     }
     if (op != JOB_DELETE) {
-        struct stat st;
-        if (!fs_resolve(to, dir, sizeof(dir)) || stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) {
+        if (!fs_resolve(to, dir, sizeof(dir)) || !fs_is_dir(dir)) {
             snprintf(err, errn, "the target folder is outside the allowed drives");
             return 0;
         }

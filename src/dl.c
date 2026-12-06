@@ -1242,12 +1242,11 @@ int dl_add_opts(const char *url, const char *dir, const char *name, int conns, i
                 const http_opts_t *opts, char *err, size_t errn)
 {
     char resolved[FS_PATH_MAX], where[300];
-    struct stat st;
     if (!url || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8)) || strlen(url) >= HTTP_URL_MAX) {
         snprintf(err, errn, "the link must start with http:// or https://");
         return 0;
     }
-    if (!fs_resolve(dir, resolved, sizeof(resolved)) || stat(resolved, &st) != 0 || !S_ISDIR(st.st_mode)) {
+    if (!fs_resolve(dir, resolved, sizeof(resolved)) || !fs_is_dir(resolved)) {
         snprintf(err, errn, "the folder is outside the allowed drives");
         return 0;
     }

@@ -591,7 +591,6 @@ void tb_stop(void)
 int tb_add(const char *link, const char *dir, int conns, char *err, size_t errn)
 {
     char resolved[FS_PATH_MAX], key[SETTINGS_KEY_MAX];
-    struct stat st;
     if (!settings_torbox_key(key, sizeof(key))) {
         snprintf(err, errn, "TorBox needs your key: save it in the TorBox box");
         return 0;
@@ -606,7 +605,7 @@ int tb_add(const char *link, const char *dir, int conns, char *err, size_t errn)
         snprintf(err, errn, "the link must start with http:// or https://");
         return 0;
     }
-    if (!fs_resolve(dir, resolved, sizeof(resolved)) || stat(resolved, &st) != 0 || !S_ISDIR(st.st_mode)) {
+    if (!fs_resolve(dir, resolved, sizeof(resolved)) || !fs_is_dir(resolved)) {
         snprintf(err, errn, "the folder is outside the allowed drives");
         return 0;
     }
