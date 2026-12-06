@@ -149,11 +149,55 @@ static void read_param_json(const char *s, pkg_info_t *info)
     json_str(p, "contentVersion", info->version, sizeof(info->version));
 }
 
+static int valid_title_id(const char *id)
+{
+    size_t n = id ? strlen(id) : 0;
+    if (n < 4 || n > 15) return 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = id[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+            return 0;
+    }
+    return 1;
+}
+
+int pkg_icon_file(const char *title_id, char *out, size_t n)
+{
+    struct stat st;
+    if (!g_dir[0] || !valid_title_id(title_id)) return 0;
+    int k = snprintf(out, n, "%s/icons/%s.png", g_dir, title_id);
+    if (k < 0 || (size_t)k >= n) return 0;
+    return stat(out, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 8;
+}
+
+static void cache_icon(pkg_src_t *s, long long off, uint32_t size, const char *title_id)
+{
+    char dir[FS_PATH_MAX], out[FS_PATH_MAX];
+    struct stat st;
+    if (!g_dir[0] || !valid_title_id(title_id) || size <= 8 || size > (1024u * 1024u)) return;
+    int dk = snprintf(dir, sizeof(dir), "%s/icons", g_dir);
+    int fk = snprintf(out, sizeof(out), "%s/icons/%s.png", g_dir, title_id);
+    if (dk < 0 || (size_t)dk >= sizeof(dir) || fk < 0 || (size_t)fk >= sizeof(out)) return;
+    if (stat(out, &st) == 0) return;
+    unsigned char *buf = malloc(size);
+    if (!buf) return;
+    if (read_at(s, off, buf, size) && buf[0] == 0x89 && buf[1] == 'P' && buf[2] == 'N' && buf[3] == 'G') {
+        mkdir(dir, 0777);
+        FILE *f = fopen(out, "wb");
+        if (f) {
+            fwrite(buf, 1, size, f);
+            fclose(f);
+        }
+    }
+    free(buf);
+}
+
 int pkg_read(const char *path, pkg_info_t *info, char *err, size_t errn)
 {
     unsigned char h[0x100];
     char category[8] = "";
     pkg_src_t s = { 0 };
+    uint32_t icon_off = 0, icon_size = 0;
     memset(info, 0, sizeof(*info));
     snprintf(info->kind, sizeof(info->kind), "game");
     if (smb_is_path(path)) {
@@ -207,6 +251,10 @@ int pkg_read(const char *path, pkg_info_t *info, char *err, size_t errn)
             }
             const char *nm = at < names_len ? names + at : "";
             if (id == 0x407 || id == 0x408 || !strcmp(nm, "target-deltainfo.dat") || !strcmp(nm, "origin-deltainfo.dat")) delta = 1;
+            if ((id == 0x1200 || !strcmp(nm, "icon0.png")) && size > 8 && size <= (1024u * 1024u) && !icon_size) {
+                icon_off = off;
+                icon_size = size;
+            }
             int sfo = id == 0x1000 || !strcmp(nm, "param.sfo"), js = id == 0x2000 || !strcmp(nm, "param.json");
             if ((!sfo && !js) || size == 0 || size > PARAM_MAX) continue;
             unsigned char *b = calloc(1, (size_t)size + 1);
@@ -221,14 +269,15 @@ int pkg_read(const char *path, pkg_info_t *info, char *err, size_t errn)
         }
     }
     free(names);
-    if (s.sf) smb_close(s.sf);
-    else fclose(s.f);
     if (!info->title_id[0] && strlen(info->content_id) >= 16)
         snprintf(info->title_id, sizeof(info->title_id), "%.9s", info->content_id + 7);
     /* A PS4 package says what it is; a PS5 one is told by what is in it */
     if (!strncmp(category, "gp", 2) || (!category[0] && delta)) snprintf(info->kind, sizeof(info->kind), "update");
     else if (!strncmp(category, "ac", 2) || !strncmp(category, "al", 2) || (!category[0] && cnt > 0 && !base_meta && h[7] == 1))
         snprintf(info->kind, sizeof(info->kind), "dlc");
+    if (icon_size) cache_icon(&s, cnt + icon_off, icon_size, info->title_id);
+    if (s.sf) smb_close(s.sf);
+    else fclose(s.f);
     return 1;
 }
 
@@ -408,7 +457,9 @@ static void info_json(jb_t *b, const char *path, const pkg_info_t *i)
     jb_str(b, i->content_id);
     jb_printf(b, ",\"version\":");
     jb_str(b, i->version);
-    jb_printf(b, ",\"kind\":\"%s\",\"size\":%lld", i->kind, i->size);
+    char icon_p[FS_PATH_MAX];
+    jb_printf(b, ",\"kind\":\"%s\",\"size\":%lld,\"has_icon\":%s", i->kind, i->size,
+              pkg_icon_file(i->title_id, icon_p, sizeof(icon_p)) ? "true" : "false");
 }
 
 /* Free bytes where games are installed: the console's own storage. -1 when it is not known. */

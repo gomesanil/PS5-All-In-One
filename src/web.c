@@ -462,6 +462,34 @@ static void api_pkg(int fd, const char *method, const char *rest, const char *bo
         pkg_json(&b);
         respond_json(fd, 200, &b);
         jb_free(&b);
+    } else if (!strncmp(rest, "icon/", 5) && !strcmp(method, "GET")) {
+        char id[32];
+        snprintf(id, sizeof(id), "%s", rest + 5);
+        size_t len = strlen(id);
+        if (len > 4 && !strcmp(id + len - 4, ".png")) id[len - 4] = 0;
+        if (!pkg_icon_file(id, path, sizeof(path))) {
+            respond(fd, 404, "text/plain", NULL, "not found", 9);
+            return;
+        }
+        FILE *f = fopen(path, "rb");
+        if (!f) {
+            respond(fd, 404, "text/plain", NULL, "not found", 9);
+            return;
+        }
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (sz <= 0 || sz > 1048576) {
+            fclose(f);
+            respond(fd, 404, "text/plain", NULL, "not found", 9);
+            return;
+        }
+        char *buf = malloc((size_t)sz);
+        size_t got = buf ? fread(buf, 1, (size_t)sz, f) : 0;
+        fclose(f);
+        if (buf && got == (size_t)sz) respond(fd, 200, "image/png", "Cache-Control: public, max-age=86400\r\n", buf, got);
+        else respond(fd, 500, "text/plain", NULL, "read failed", 11);
+        free(buf);
     } else if (!strcmp(method, "DELETE")) {
         respond_result(fd, pkg_remove(atoi(rest)), "the PS5 is installing it");
     } else if (strcmp(method, "POST") != 0) {

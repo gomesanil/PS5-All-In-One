@@ -231,6 +231,65 @@ static void test_pkg_check_tells_size_and_free_space(void)
     unlink(path);
 }
 
+static void make_ps4_with_icon(const char *path, const char *title)
+{
+    static unsigned char f[0x800];
+    static const unsigned char png[16] = { 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 'I', 'H', 'D', 'R' };
+    memset(f, 0, sizeof(f));
+    memcpy(f, "\x7f" "CNT", 4);
+    be32(f + 0x10, 2);
+    be32(f + 0x18, 0x100);
+    memcpy(f + 0x40, "UP0000-CUSA55555_00-ICONTESTTESTTEST", 36);
+    be32(f + 0x100, 0x1000);
+    be32(f + 0x110, 0x200);
+    be32(f + 0x114, 0x100);
+    be32(f + 0x120, 0x1200);
+    be32(f + 0x130, 0x300);
+    be32(f + 0x134, sizeof(png));
+    unsigned char *s = f + 0x200;
+    memcpy(s, "\0PSF", 4);
+    le(s + 8, 0x40, 4);
+    le(s + 12, 0x60, 4);
+    le(s + 16, 2, 4);
+    memcpy(s + 0x40, "TITLE\0CATEGORY", 15);
+    le(s + 20, 0, 2);
+    le(s + 24, (unsigned)strlen(title) + 1, 4);
+    le(s + 32, 0, 4);
+    le(s + 36, 6, 2);
+    le(s + 40, 3, 4);
+    le(s + 48, 0x40, 4);
+    memcpy(s + 0x60, title, strlen(title));
+    memcpy(s + 0xa0, "gd", 2);
+    memcpy(f + 0x300, png, sizeof(png));
+    FILE *o = fopen(path, "wb");
+    if (o) {
+        fwrite(f, 1, sizeof(f), o);
+        fclose(o);
+    }
+}
+
+static void test_pkg_icon_caches_and_rejects_traversal(void)
+{
+    /* arrange */
+    char state[300], path[400], icon[400], err[200] = "";
+    pkg_info_t info;
+    snprintf(state, sizeof(state), "%s/iconstate", g_root);
+    mkdir(state, 0777);
+    pkg_init(state);
+    snprintf(path, sizeof(path), "%s/icon.pkg", g_root);
+    make_ps4_with_icon(path, "Icon Game");
+    /* act */
+    int ok = pkg_read(path, &info, err, sizeof(err));
+    int has_icon = pkg_icon_file("CUSA55555", icon, sizeof(icon));
+    int bad_trav = pkg_icon_file("../etc/passwd", icon, sizeof(icon));
+    int bad_short = pkg_icon_file("ABC", icon, sizeof(icon));
+    /* assert */
+    check(ok && has_icon, "pkg_read caches icon0.png for valid title_id");
+    check(!bad_trav && !bad_short, "pkg_icon_file rejects path traversal and short ids");
+    pkg_stop();
+    unlink(path);
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/ps5dm-pkg-XXXXXX", cmd[300];
@@ -242,6 +301,7 @@ int main(void)
     test_pkg_install_game_goes_before_its_update();
     test_pkg_install_bigger_than_free_space_refused();
     test_pkg_check_tells_size_and_free_space();
+    test_pkg_icon_caches_and_rejects_traversal();
     test_exhistory_follows_the_files();
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     int r = system(cmd);

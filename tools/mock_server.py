@@ -47,14 +47,34 @@ DOWNLOADS = [
 JOB = None
 
 
-def pkg(path, name, kind, size):
-    return {"path": path, "name": name, "title_id": "CUSA00000", "content_id": "UP0000-CUSA00000_00-0000000000000000", "version": "01.00",
-            "kind": kind, "size": size}
+def make_png(r, g, b):
+    import struct, zlib
+    w, h = 64, 64
+    row = b"\x00" + bytes([r, g, b]) * w
+    raw = zlib.compress(row * h)
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
 
 
-FOUND = [pkg("/data/homebrew/store.pkg", "Homebrew Store", "game", 48 * 1024 ** 2),
-         pkg("/data/homebrew/store-update.pkg", "Homebrew Store", "update", 12 * 1024 ** 2),
-         pkg("/mnt/usb0/games/big-game.pkg", "Big Game", "game", int(60.1 * GB))]
+MOCK_ICONS = {
+    "PPSA01001": make_png(46, 125, 242),
+    "CUSA00001": make_png(34, 160, 110),
+}
+
+
+def pkg(path, name, kind, size, title_id="CUSA00000", version="01.00", has_icon=False):
+    return {"path": path, "name": name, "title_id": title_id,
+            "content_id": f"UP0000-{title_id}_00-0000000000000000", "version": version,
+            "kind": kind, "size": size, "has_icon": has_icon}
+
+
+FOUND = [pkg("/data/homebrew/store.pkg", "Homebrew Store", "game", 48 * 1024 ** 2, "HB0000001", "01.00", False),
+         pkg("/data/homebrew/store-update.pkg", "Homebrew Store", "update", 12 * 1024 ** 2, "HB0000001", "01.05", False),
+         pkg("smb://192.168.18.157/GAMES/Astraea/base.pkg", "Astraea: Veil of Cygnus", "game", 24 * GB, "PPSA01001", "01.000.000", True),
+         pkg("smb://192.168.18.157/GAMES/Astraea/update.pkg", "Astraea: Veil of Cygnus", "update", 2 * GB, "PPSA01001", "01.040.000", True),
+         pkg("smb://192.168.18.157/GAMES/Astraea/dlc1.pkg", "Astraea: Expansion Pass", "dlc", 400 * 1024 ** 2, "PPSA01001", "01.000.000", True),
+         pkg("/mnt/usb0/games/big-game.pkg", "Big Game", "game", int(60.1 * GB), "CUSA00001", "01.00", True)]
 PKG_FREE = 42 * GB  # free on the console, for the installations
 INSTALLS = [dict(pkg("/mnt/usb0/backup/old.pkg", "Old Homebrew", "game", 3 * GB), id=1, state="failed", time=int(START), got=0, total=0,
                  code=0x80b21104, error="space"),
@@ -217,6 +237,11 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/pkg":
                 found_list = [f for f in FOUND if SCANNED is True or f["path"].startswith(str(SCANNED).rstrip("/") + "/")] if SCANNED else []
                 return self.send(200, {"installs": INSTALLS, "free": PKG_FREE, "margin": 512 * 1024 ** 2, "scanning": False, "scanned": bool(SCANNED), "found": found_list})
+            if u.path.startswith("/api/pkg/icon/"):
+                tid = u.path.split("/")[-1].removesuffix(".png")
+                if tid in MOCK_ICONS:
+                    return self.send(200, MOCK_ICONS[tid], "image/png")
+                return self.send(404, "not found", "text/plain")
             if u.path == "/api/fs/roots":
                 return self.send(200, {"roots": roots()})
             if u.path == "/api/fs/list":

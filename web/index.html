@@ -521,6 +521,35 @@ footer .support-foot { color: var(--support-foot); }
   .stats { grid-template-columns: 1fr 1fr; }
   .roots { grid-template-columns: 1fr; }
 }
+.pkg-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.pkg-toolbar input[type=search], .pkg-toolbar select { width: auto; min-width: 140px; flex: 1 1 160px; padding: 8px 11px; font-size: .88em; }
+.pkg-summary { font-size: .84em; color: var(--muted); margin: 0 0 12px; }
+.pkg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.pkg-card { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s, transform .15s; }
+.pkg-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.pkg-cover { position: relative; aspect-ratio: 1 / 1; background: linear-gradient(135deg, rgba(46,125,242,.18), rgba(46,125,242,.04)); overflow: hidden; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.pkg-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pkg-cover-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: .82em; padding: 12px; text-align: center; }
+.pkg-cover-empty svg { width: 38px; height: 38px; opacity: .55; }
+.pkg-top-badges { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; pointer-events: none; }
+.pkg-bot-badges { position: absolute; bottom: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; }
+.pkg-pill { font-size: .72em; font-weight: 700; padding: 3px 7px; border-radius: 6px; background: rgba(12,17,26,.82); color: #f3f6fb; backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,.12); white-space: nowrap; }
+.pkg-pill.ok { background: rgba(22,163,74,.9); border-color: rgba(255,255,255,.2); }
+.pkg-pill.base { background: rgba(37,99,235,.9); border-color: rgba(255,255,255,.2); }
+.pkg-pill.upd { background: rgba(124,58,237,.9); border-color: rgba(255,255,255,.2); }
+.pkg-pill.dlc { background: rgba(13,148,136,.9); border-color: rgba(255,255,255,.2); }
+.pkg-card-body { padding: 11px 12px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.pkg-card-head { display: flex; align-items: flex-start; gap: 8px; }
+.pkg-card-head input[type=checkbox] { margin-top: 3px; flex-shrink: 0; }
+.pkg-card-title { font-weight: 700; font-size: .93em; line-height: 1.25; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pkg-card-meta { display: flex; justify-content: space-between; gap: 8px; font-size: .78em; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.pkg-card-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 4px; }
+.pkg-card-actions .btn { flex: 1; padding: 6px 8px; font-size: .8em; }
+.pkg-group-list { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; margin-top: 10px; }
+.pkg-group-item { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); }
+.pkg-group-item .name { font-weight: 600; font-size: .9em; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pkg-group-item .hint { margin: 4px 0 8px; word-break: break-all; }
+.pkg-group-item .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -708,14 +737,29 @@ footer .support-foot { color: var(--support-foot); }
     </div>
     <div class="card">
       <h2 data-t="pkg_found"></h2>
-      <div class="row" style="margin-bottom:12px">
+      <div class="row" style="margin-bottom:10px">
         <button class="btn small" id="pkg-scan" data-t="pkg_scan"></button>
         <button class="btn small" id="pkg-scan-dir" data-t="pkg_scan_dir"></button>
         <button class="btn small" id="pkg-other" data-t="pkg_other"></button></div>
-      <div class="row" id="pkg-sel-bar" style="margin-bottom:12px" hidden>
+      <div class="pkg-toolbar">
+        <input type="search" id="pkg-q">
+        <select id="pkg-src">
+          <option value="" data-t="pkg_src_all"></option>
+          <option value="local" data-t="pkg_src_local"></option>
+          <option value="usb" data-t="pkg_src_usb"></option>
+          <option value="smb" data-t="pkg_src_smb"></option>
+        </select>
+        <select id="pkg-sort">
+          <option value="name" data-t="pkg_sort_name"></option>
+          <option value="size" data-t="pkg_sort_size"></option>
+          <option value="count" data-t="pkg_sort_count"></option>
+        </select>
+      </div>
+      <div class="row" id="pkg-sel-bar" style="margin-bottom:10px" hidden>
         <label class="check" style="margin:0"><input type="checkbox" id="pkg-all"><span data-t="select_all"></span></label>
         <button class="btn small primary" id="pkg-install-sel" disabled></button>
       </div>
+      <p class="pkg-summary" id="pkg-summary" hidden></p>
       <p class="hint" style="margin:0 0 14px" data-t="pkg_space"></p>
       <div id="pkg-found"></div>
     </div>
@@ -845,6 +889,12 @@ const I18N = {
     job_queued: " (+{n} queued)",
     auto_extract: "Extract automatically when finished",
     pkg_scan_dir: "Search folder",
+    pkg_search: "Filter by title, ID or path…",
+    pkg_src_all: "All sources", pkg_src_local: "Console", pkg_src_usb: "USB", pkg_src_smb: "SMB",
+    pkg_sort_name: "Name (A–Z)", pkg_sort_size: "Size (largest)", pkg_sort_count: "Packages",
+    pkg_summary: "{titles} title(s) · {pkgs} package(s) · {free} free",
+    pkg_base_badge: "Base", pkg_dlc_badge: "{n} DLC",
+    pkg_install_all: "Install all ({n})", pkg_details: "Details",
     pkg_install_sel: "Install selected ({n})",
     pkg_delete_after: "Delete PKG after installation succeeds",
     catch_tried: "{n} candidate link(s) checked",
@@ -952,6 +1002,12 @@ const I18N = {
     job_queued: " (+{n} na fila)",
     auto_extract: "Extrair automaticamente ao terminar",
     pkg_scan_dir: "Procurar em pasta",
+    pkg_search: "Filtrar por título, ID ou caminho…",
+    pkg_src_all: "Todas as origens", pkg_src_local: "Console", pkg_src_usb: "USB", pkg_src_smb: "SMB",
+    pkg_sort_name: "Nome (A–Z)", pkg_sort_size: "Tamanho (maior)", pkg_sort_count: "Pacotes",
+    pkg_summary: "{titles} título(s) · {pkgs} pacote(s) · {free} livres",
+    pkg_base_badge: "Base", pkg_dlc_badge: "{n} DLC",
+    pkg_install_all: "Instalar tudo ({n})", pkg_details: "Detalhes",
     pkg_install_sel: "Instalar selecionados ({n})",
     pkg_delete_after: "Apagar PKG após instalar com sucesso",
     catch_tried: "{n} link(s) candidato(s) verificado(s)",
@@ -1059,6 +1115,12 @@ const I18N = {
     job_queued: " (+{n} en cola)",
     auto_extract: "Extraer automáticamente al terminar",
     pkg_scan_dir: "Buscar en carpeta",
+    pkg_search: "Filtrar por título, ID o ruta…",
+    pkg_src_all: "Todos los orígenes", pkg_src_local: "Consola", pkg_src_usb: "USB", pkg_src_smb: "SMB",
+    pkg_sort_name: "Nombre (A–Z)", pkg_sort_size: "Tamaño (mayor)", pkg_sort_count: "Paquetes",
+    pkg_summary: "{titles} título(s) · {pkgs} paquete(s) · {free} libres",
+    pkg_base_badge: "Base", pkg_dlc_badge: "{n} DLC",
+    pkg_install_all: "Instalar todo ({n})", pkg_details: "Detalles",
     pkg_install_sel: "Instalar seleccionados ({n})",
     pkg_delete_after: "Borrar PKG tras instalar correctamente",
     catch_tried: "{n} enlace(s) candidato(s) comprobado(s)",
@@ -1166,6 +1228,12 @@ const I18N = {
     job_queued: " (+{n} en attente)",
     auto_extract: "Extraire automatiquement à la fin",
     pkg_scan_dir: "Chercher dans un dossier",
+    pkg_search: "Filtrer par titre, ID ou chemin…",
+    pkg_src_all: "Toutes les sources", pkg_src_local: "Console", pkg_src_usb: "USB", pkg_src_smb: "SMB",
+    pkg_sort_name: "Nom (A–Z)", pkg_sort_size: "Taille (plus grand)", pkg_sort_count: "Paquets",
+    pkg_summary: "{titles} titre(s) · {pkgs} paquet(s) · {free} libres",
+    pkg_base_badge: "Base", pkg_dlc_badge: "{n} DLC",
+    pkg_install_all: "Tout installer ({n})", pkg_details: "Détails",
     pkg_install_sel: "Installer la sélection ({n})",
     pkg_delete_after: "Supprimer le PKG après installation réussie",
     catch_tried: "{n} lien(s) candidat(s) testé(s)",
@@ -1273,6 +1341,12 @@ const I18N = {
     job_queued: " (+{n} in Warteschlange)",
     auto_extract: "Nach Abschluss automatisch entpacken",
     pkg_scan_dir: "Ordner durchsuchen",
+    pkg_search: "Nach Titel, ID oder Pfad filtern…",
+    pkg_src_all: "Alle Quellen", pkg_src_local: "Konsole", pkg_src_usb: "USB", pkg_src_smb: "SMB",
+    pkg_sort_name: "Name (A–Z)", pkg_sort_size: "Größe (größte)", pkg_sort_count: "Pakete",
+    pkg_summary: "{titles} Titel · {pkgs} Paket(e) · {free} frei",
+    pkg_base_badge: "Basis", pkg_dlc_badge: "{n} DLC",
+    pkg_install_all: "Alle installieren ({n})", pkg_details: "Details",
     pkg_install_sel: "Auswahl installieren ({n})",
     pkg_delete_after: "PKG nach erfolgreicher Installation löschen",
     catch_tried: "{n} mögliche Link(s) geprüft",
@@ -1380,6 +1454,12 @@ const I18N = {
     job_queued: " (+{n} в очереди)",
     auto_extract: "Распаковать автоматически по завершении",
     pkg_scan_dir: "Искать в папке",
+    pkg_search: "Фильтр по названию, ID или пути…",
+    pkg_src_all: "Все источники", pkg_src_local: "Консоль", pkg_src_usb: "USB", pkg_src_smb: "SMB",
+    pkg_sort_name: "Имя (А–Я)", pkg_sort_size: "Размер (больше)", pkg_sort_count: "Пакеты",
+    pkg_summary: "Игр: {titles} · Пакетов: {pkgs} · Свободно: {free}",
+    pkg_base_badge: "База", pkg_dlc_badge: "{n} DLC",
+    pkg_install_all: "Установить все ({n})", pkg_details: "Подробнее",
     pkg_install_sel: "Установить выбранные ({n})",
     pkg_delete_after: "Удалить PKG после успешной установки",
     catch_tried: "Проверено ссылок: {n}",
@@ -1487,6 +1567,12 @@ const I18N = {
     job_queued: "（+{n} 件待機中）",
     auto_extract: "完了後に自動解凍する",
     pkg_scan_dir: "フォルダを検索",
+    pkg_search: "タイトル・ID・パスで絞り込み…",
+    pkg_src_all: "すべて", pkg_src_local: "本体", pkg_src_usb: "USB", pkg_src_smb: "SMB",
+    pkg_sort_name: "名前順", pkg_sort_size: "サイズ順", pkg_sort_count: "パッケージ数",
+    pkg_summary: "{titles} タイトル · {pkgs} パッケージ · 空き {free}",
+    pkg_base_badge: "本体", pkg_dlc_badge: "{n} DLC",
+    pkg_install_all: "すべてインストール ({n})", pkg_details: "詳細",
     pkg_install_sel: "選択したものをインストール ({n})",
     pkg_delete_after: "インストール成功後に PKG を削除",
     catch_tried: "{n} 件の候補リンクを確認済み",
@@ -1545,6 +1631,7 @@ function applyLang() {
   $("lang").value = lang;
   document.querySelectorAll("[data-t]").forEach(function (e) { e.textContent = t(e.getAttribute("data-t")); });
   if ($("fs-q")) $("fs-q").placeholder = t("fs_filter");
+  if ($("pkg-q")) $("pkg-q").placeholder = t("pkg_search");
   applyTheme(theme);
   renderDownloads(); renderHistory(); renderExtractions(); renderFs(); renderPkg(); renderCatch(); settingsShown = ""; renderSettings();
   tbKeyShown = tbListShown = ""; renderTorbox();
@@ -2440,8 +2527,96 @@ async function deletePkg(path) {
 function pkgFacts(p) {
   return [t("pkg_kind_" + p.kind), p.size > 0 ? fmtBytes(p.size) : "", p.title_id, p.version ? "v" + p.version : "", p.path].filter(Boolean).join(" · ");
 }
+function pkgSource(path) {
+  if (!path) return { type: "local", label: t("pkg_src_local") };
+  if (path.indexOf("smb://") === 0) {
+    const rest = path.slice(6).split("/");
+    return { type: "smb", label: rest[1] || rest[0] || "SMB" };
+  }
+  const m = path.match(/^\/mnt\/(usb\d+|ext\d+)/i);
+  if (m) return { type: "usb", label: m[1].toUpperCase() };
+  return { type: "local", label: t("pkg_src_local") };
+}
+function pkgKindRank(k) { return k === "game" ? 0 : k === "update" ? 1 : 2; }
+function groupPkgs(list) {
+  const map = {}, groups = [];
+  list.forEach(function (p) {
+    const key = p.title_id || p.path;
+    if (!map[key]) {
+      map[key] = { key: key, title_id: p.title_id || "", items: [], size: 0, hasBase: false, updateVer: "", dlcCount: 0, hasIcon: false, sources: {} };
+      groups.push(map[key]);
+    }
+    const g = map[key];
+    g.items.push(p);
+    g.size += (p.size || 0);
+    if (p.kind === "game") g.hasBase = true;
+    else if (p.kind === "update" && p.version && p.version > g.updateVer) g.updateVer = p.version;
+    else if (p.kind === "dlc") g.dlcCount++;
+    if (p.has_icon) g.hasIcon = true;
+    const src = pkgSource(p.path);
+    g.sources[src.label] = src.type;
+  });
+  groups.forEach(function (g) {
+    g.items.sort(function (a, b) { return pkgKindRank(a.kind) - pkgKindRank(b.kind) || (a.name || "").localeCompare(b.name || ""); });
+    const base = g.items.find(function (x) { return x.kind === "game" && x.name; }) || g.items.find(function (x) { return !!x.name; });
+    g.name = base ? base.name : baseName(g.items[0].path);
+    g.sourceLabels = Object.keys(g.sources);
+    g.sourceTypes = {};
+    g.sourceLabels.forEach(function (l) { g.sourceTypes[g.sources[l]] = true; });
+  });
+  return groups;
+}
+function openPkgGroup(g, busy, installed) {
+  const box = el("div");
+  const head = el("div", "row");
+  head.style.gap = "12px"; head.style.alignItems = "center";
+  if (g.hasIcon && g.title_id) {
+    const img = document.createElement("img");
+    img.src = "/api/pkg/icon/" + encodeURIComponent(g.title_id) + ".png";
+    img.alt = g.name;
+    img.style.width = "64px"; img.style.height = "64px"; img.style.borderRadius = "10px"; img.style.objectFit = "cover";
+    head.appendChild(img);
+  }
+  const meta = el("div");
+  meta.appendChild(el("div", "hint", [g.title_id, fmtBytes(g.size), g.sourceLabels.join(", ")].filter(Boolean).join(" · ")));
+  head.appendChild(meta);
+  box.appendChild(head);
+  const list = el("div", "pkg-group-list");
+  g.items.forEach(function (p) {
+    const item = el("div", "pkg-group-item");
+    const nm = el("div", "name", p.name || baseName(p.path));
+    nm.appendChild(el("span", "badge " + (installed[p.path] ? "done" : "waiting"), t("pkg_kind_" + p.kind)));
+    if (p.version) nm.appendChild(el("span", "badge", "v" + p.version));
+    if (installed[p.path]) nm.appendChild(el("span", "badge done", t("pkg_done")));
+    item.appendChild(nm);
+    item.appendChild(el("p", "hint", [fmtBytes(p.size), pkgSource(p.path).label, p.path].filter(Boolean).join(" · ")));
+    const room = installed[p.path] || busy[p.path] ? null : pkgRoom(p);
+    if (room && !room.fits) item.appendChild(el("p", "msg bad", room.text));
+    const a = el("div", "actions");
+    const go = actionBtn(t("install"), function () {
+      if (modalDone) modalDone(true);
+      installPkgs([p.path]);
+    }, "primary");
+    go.disabled = !!busy[p.path] || (room && !room.fits);
+    a.appendChild(go);
+    a.appendChild(actionBtn(t("open_folder"), function () {
+      if (modalDone) modalDone(true);
+      showTab("fs"); openFolder(parentOf(p.path));
+    }));
+    const del = actionBtn(t("pkg_delete"), function () {
+      if (modalDone) modalDone(true);
+      deletePkg(p.path);
+    }, "danger");
+    del.disabled = !!busy[p.path];
+    a.appendChild(del);
+    item.appendChild(a);
+    list.appendChild(item);
+  });
+  box.appendChild(list);
+  modal({ title: g.name, node: box, yes: t("ok"), no: null });
+}
 function renderPkg() {
-  const jobs = $("pkg-installs"), found = $("pkg-found");
+  const jobs = $("pkg-installs"), found = $("pkg-found"), sum = $("pkg-summary");
   jobs.innerHTML = ""; found.innerHTML = "";
   if (!pkgData.installs.length) jobs.appendChild(el("p", "empty", t("no_installs")));
   const busy = {}, installed = {}, there = {};
@@ -2472,36 +2647,96 @@ function renderPkg() {
   });
   $("pkg-scan").disabled = pkgData.scanning;
   $("pkg-scan-dir").disabled = pkgData.scanning;
-  if (pkgData.scanning) found.appendChild(el("p", "empty", t("pkg_scanning")));
-  else if (!pkgData.found.length) found.appendChild(el("p", "empty", t("no_found")));
-  pkgData.found.forEach(function (p) {
-    const box = el("div", "dl"), a = el("div", "actions");
-    const title = el("div", "name"), cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.checked = !!pkgSel[p.path] && !busy[p.path];
-    cb.disabled = !!busy[p.path];
-    cb.style.marginRight = "8px";
-    cb.onchange = function () { if (cb.checked) pkgSel[p.path] = true; else delete pkgSel[p.path]; updatePkgSelBar(); };
-    title.appendChild(cb);
-    title.appendChild(document.createTextNode(p.name || baseName(p.path)));
-    if (installed[p.path]) title.appendChild(el("span", "badge done", t("pkg_done")));
-    box.appendChild(title);
-    box.appendChild(el("p", "hint", pkgFacts(p)));
-    const room = installed[p.path] || busy[p.path] ? null : pkgRoom(p);
-    if (installed[p.path]) box.appendChild(el("p", "msg ok", t("pkg_can_delete", { size: fmtBytes(p.size) })));
-    else if (room) box.appendChild(el("p", room.fits ? "hint" : "msg bad", room.text));
-    const go = actionBtn(t("install"), function () { installPkgs([p.path]); }, "primary");
-    go.disabled = !!busy[p.path] || (room && !room.fits);
-    a.appendChild(go);
-    a.appendChild(actionBtn(t("open_folder"), function () { showTab("fs"); openFolder(parentOf(p.path)); }));
-    const del = actionBtn(t("pkg_delete"), function () { deletePkg(p.path); }, "danger");
-    del.disabled = !!busy[p.path];
-    a.appendChild(del);
-    box.appendChild(a);
-    found.appendChild(box);
+  const q = ($("pkg-q").value || "").trim().toLowerCase();
+  const srcF = $("pkg-src").value;
+  const sortBy = $("pkg-sort").value || "name";
+  let groups = groupPkgs(pkgData.found).filter(function (g) {
+    if (srcF && !g.sourceTypes[srcF]) return false;
+    if (!q) return true;
+    return (g.name + " " + g.title_id + " " + g.items.map(function (x) { return x.path; }).join(" ")).toLowerCase().indexOf(q) >= 0;
   });
+  groups.sort(function (a, b) {
+    if (sortBy === "size") return b.size - a.size || a.name.localeCompare(b.name);
+    if (sortBy === "count") return b.items.length - a.items.length || a.name.localeCompare(b.name);
+    return a.name.localeCompare(b.name);
+  });
+  const totalPkgs = groups.reduce(function (n, g) { return n + g.items.length; }, 0);
+  sum.hidden = !pkgData.found.length;
+  if (pkgData.found.length) {
+    sum.textContent = t("pkg_summary", { titles: groups.length, pkgs: totalPkgs, free: pkgData.free >= 0 ? fmtBytes(pkgData.free) : "?" });
+  }
+  if (pkgData.scanning) found.appendChild(el("p", "empty", t("pkg_scanning")));
+  else if (!groups.length) found.appendChild(el("p", "empty", t("no_found")));
+  else {
+    const grid = el("div", "pkg-grid");
+    groups.forEach(function (g) {
+      const card = el("div", "pkg-card");
+      const cov = el("div", "pkg-cover");
+      cov.onclick = function () { openPkgGroup(g, busy, installed); };
+      if (g.hasIcon && g.title_id) {
+        const img = document.createElement("img");
+        img.src = "/api/pkg/icon/" + encodeURIComponent(g.title_id) + ".png";
+        img.alt = g.name;
+        img.loading = "lazy";
+        cov.appendChild(img);
+      } else {
+        const emp = el("div", "pkg-cover-empty");
+        emp.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>';
+        emp.appendChild(el("span", "", g.title_id || "PKG"));
+        cov.appendChild(emp);
+      }
+      const topB = el("div", "pkg-top-badges");
+      const allDone = g.items.every(function (p) { return installed[p.path]; });
+      const anyBusy = g.items.some(function (p) { return busy[p.path]; });
+      if (allDone) topB.appendChild(el("span", "pkg-pill ok", t("pkg_done")));
+      else if (anyBusy) topB.appendChild(el("span", "pkg-pill base", t("pkg_installing")));
+      else topB.appendChild(el("span", "", ""));
+      if (g.sourceLabels.length) topB.appendChild(el("span", "pkg-pill", g.sourceLabels.join(" · ")));
+      cov.appendChild(topB);
+      const botB = el("div", "pkg-bot-badges");
+      if (g.hasBase) botB.appendChild(el("span", "pkg-pill base", t("pkg_base_badge")));
+      if (g.updateVer) botB.appendChild(el("span", "pkg-pill upd", "v" + g.updateVer));
+      if (g.dlcCount) botB.appendChild(el("span", "pkg-pill dlc", t("pkg_dlc_badge", { n: g.dlcCount })));
+      cov.appendChild(botB);
+      card.appendChild(cov);
+      const body = el("div", "pkg-card-body");
+      const head = el("div", "pkg-card-head");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      const avail = g.items.filter(function (p) { return !busy[p.path]; });
+      cb.checked = avail.length > 0 && avail.every(function (p) { return !!pkgSel[p.path]; });
+      cb.disabled = !avail.length;
+      cb.onchange = function () {
+        avail.forEach(function (p) { if (cb.checked) pkgSel[p.path] = true; else delete pkgSel[p.path]; });
+        updatePkgSelBar();
+      };
+      head.appendChild(cb);
+      const title = el("div", "pkg-card-title", g.name);
+      title.onclick = function () { openPkgGroup(g, busy, installed); };
+      head.appendChild(title);
+      body.appendChild(head);
+      const meta = el("div", "pkg-card-meta");
+      meta.appendChild(el("span", "", g.title_id || "PKG"));
+      meta.appendChild(el("span", "", fmtBytes(g.size)));
+      body.appendChild(meta);
+      const actions = el("div", "pkg-card-actions");
+      const instPaths = g.items.filter(function (p) { return !busy[p.path] && !installed[p.path]; }).map(function (p) { return p.path; });
+      const goLabel = instPaths.length > 1 ? t("pkg_install_all", { n: instPaths.length }) : t("install");
+      const go = actionBtn(goLabel, function () { installPkgs(instPaths.length ? instPaths : g.items.map(function (p) { return p.path; })); }, "primary");
+      go.disabled = anyBusy;
+      actions.appendChild(go);
+      actions.appendChild(actionBtn(t("pkg_details"), function () { openPkgGroup(g, busy, installed); }));
+      body.appendChild(actions);
+      card.appendChild(body);
+      grid.appendChild(card);
+    });
+    found.appendChild(grid);
+  }
   updatePkgSelBar();
 }
+$("pkg-q").oninput = renderPkg;
+$("pkg-src").onchange = renderPkg;
+$("pkg-sort").onchange = renderPkg;
 $("pkg-scan").onclick = function () { scanPkg(); };
 $("pkg-scan-dir").onclick = async function () {
   const path = await pickFolder(dlFolder, { title: t("pkg_scan_dir"), yes: t("pkg_scan") });

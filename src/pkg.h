@@ -56,4 +56,7 @@ void pkg_path_changed(const char *from, const char *to);
 /* Resolves an active SMB PKG install stream token to its smb:// path. Returns 1 if valid. */
 int pkg_stream_path(int id, const char *token, char *out, size_t n);
 
+/* Writes the cached PNG icon path for title_id into out. Returns 1 if the cached icon exists. */
+int pkg_icon_file(const char *title_id, char *out, size_t n);
+
 #endif /* PKG_H */
