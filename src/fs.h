@@ -65,10 +65,9 @@ int fs_job_running(void);
 
 /* ---- for the extraction job (extract.c) ---- */
 
-/* Reserves the job for an extraction of path into to. Returns 0 with err set when one is running. */
-int fs_job_begin(const char *path, const char *to, char *err, size_t errn);
-/* Runs fn as the reserved job; it returns 1 on success. */
-int fs_job_launch(int (*fn)(void), char *err, size_t errn);
+/* Enqueues a custom file job (extraction). Starts immediately if idle or queues behind active jobs. */
+int fs_job_enqueue(const char *path, const char *to, int (*fn)(void *ctx), void *ctx, void (*free_ctx)(void *),
+                   char *err, size_t errn);
 /* From the job: its total, what was done, what it is on, whether to stop, and why it failed. */
 void fs_job_total(long long total);
 void fs_job_add(long long n);

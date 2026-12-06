@@ -20,9 +20,10 @@
 #include <sys/param.h>
 #endif
 
-#define MAX_ROOTS 16
-#define COPY_BUF  (1024 * 1024)
-#define JOB_MAX   256
+#define MAX_ROOTS    16
+#define COPY_BUF     (1024 * 1024)
+#define JOB_MAX      256
+#define FS_QUEUE_MAX 16
 
 static const char *g_default_roots[] = {
     "/data", "/mnt/usb0", "/mnt/usb1", "/mnt/usb2", "/mnt/usb3", "/mnt/usb4", "/mnt/usb5", "/mnt/usb6", "/mnt/usb7",
@@ -86,10 +87,14 @@ static int inside(const char *path, const char *dir)
 /* The resolved root holding a resolved path, or NULL */
 static const char *root_of(const char *resolved)
 {
-    static char real[FS_PATH_MAX];
+    char real[FS_PATH_MAX];
     ensure_roots();
     for (int i = 0; i < g_nroots; i++) {
-        if (!root_mounted(g_roots[i]) || !realpath(g_roots[i], real)) continue;
+        if (!root_mounted(g_roots[i])) continue;
+        char *r = realpath(g_roots[i], NULL);
+        if (!r) continue;
+        snprintf(real, sizeof(real), "%s", r);
+        free(r);
         if (inside(resolved, real)) return g_roots[i];
     }
     return NULL;
@@ -285,6 +290,16 @@ int fs_rename(const char *path, const char *name, char *err, size_t errn)
 enum { JOB_COPY, JOB_MOVE, JOB_DELETE, JOB_EXTRACT };
 enum { JS_RUNNING, JS_DONE, JS_FAILED, JS_CANCELLED };
 
+typedef struct {
+    int op, n;
+    char (*paths)[FS_PATH_MAX];
+    char to[FS_PATH_MAX];
+    long long total;
+    int (*fn)(void *);
+    void *ctx;
+    void (*free_ctx)(void *);
+} fs_qitem_t;
+
 static struct {
     pthread_mutex_t lock;
     int present, state, op;
@@ -294,13 +309,24 @@ static struct {
     long long total, done;     /* bytes for copy and move, items for delete */
     char current[256];
     char error[192], code[24];
-    int (*fn)(void);
-    volatile int cancel;
+    int (*fn)(void *);
+    void *ctx;
+    void (*free_ctx)(void *);
+    volatile int cancel, stop_all;
     char created[JOB_MAX][FS_PATH_MAX * 2];  /* what a copy made, removed if it is cancelled */
     int ncreated;
+    fs_qitem_t queue[FS_QUEUE_MAX];
+    int qcount;
     pthread_t thread;
     int has_thread;
 } g_job = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+static void free_qitem(fs_qitem_t *q)
+{
+    free(q->paths);
+    if (q->free_ctx && q->ctx) q->free_ctx(q->ctx);
+    memset(q, 0, sizeof(*q));
+}
 
 static void job_set_current(const char *path)
 {
@@ -467,50 +493,86 @@ static void free_target(const char *dir, const char *base, char *out, size_t n)
 static void *job_main(void *arg)
 {
     (void)arg;
-    char *buf = g_job.op == JOB_DELETE ? NULL : malloc(COPY_BUF);
-    int ok = 1;
-    if (g_job.op == JOB_EXTRACT) ok = g_job.fn();
-    if (g_job.op != JOB_DELETE && !buf) {
-        job_fail("out of memory%s%s", "", "");
-        ok = 0;
-    }
-    for (int i = 0; ok && g_job.op != JOB_EXTRACT && i < g_job.n && !g_job.cancel; i++) {
-        const char *src = g_job.paths[i];
-        if (g_job.op == JOB_DELETE) {
-            ok = remove_tree(src, 1);
-            if (ok) fs_tell_changed(src, NULL);
-            continue;
+    static const char *names[] = { "copy", "move", "delete", "extraction" }, *states[] = { "", "done", "failed", "cancelled" };
+    for (;;) {
+        char *buf = g_job.op == JOB_DELETE || g_job.op == JOB_EXTRACT ? NULL : malloc(COPY_BUF);
+        int ok = 1;
+        if (g_job.op == JOB_EXTRACT) ok = g_job.fn(g_job.ctx);
+        if (g_job.op != JOB_DELETE && g_job.op != JOB_EXTRACT && !buf) {
+            job_fail("out of memory%s%s", "", "");
+            ok = 0;
         }
-        const char *base = strrchr(src, '/') + 1;
-        char dst[FS_PATH_MAX * 2];
-        free_target(g_job.to, base, dst, sizeof(dst));
-        struct stat s1, s2;
-        if (g_job.op == JOB_MOVE && stat(src, &s1) == 0 && stat(g_job.to, &s2) == 0 && s1.st_dev == s2.st_dev) {
-            job_set_current(src);
-            if (rename(src, dst) == 0) {
-                job_add_done(measure(dst, 0));
-                fs_tell_changed(src, dst);
+        for (int i = 0; ok && g_job.op != JOB_EXTRACT && i < g_job.n && !g_job.cancel; i++) {
+            const char *src = g_job.paths[i];
+            if (g_job.op == JOB_DELETE) {
+                ok = remove_tree(src, 1);
+                if (ok) fs_tell_changed(src, NULL);
                 continue;
             }
+            const char *base = strrchr(src, '/') + 1;
+            char dst[FS_PATH_MAX * 2];
+            free_target(g_job.to, base, dst, sizeof(dst));
+            struct stat s1, s2;
+            if (g_job.op == JOB_MOVE && stat(src, &s1) == 0 && stat(g_job.to, &s2) == 0 && s1.st_dev == s2.st_dev) {
+                job_set_current(src);
+                if (rename(src, dst) == 0) {
+                    job_add_done(measure(dst, 0));
+                    fs_tell_changed(src, dst);
+                    continue;
+                }
+            }
+            snprintf(g_job.created[g_job.ncreated++], sizeof(g_job.created[0]), "%s", dst);
+            ok = copy_tree(src, dst, buf);
+            if (ok && g_job.op == JOB_MOVE) {
+                ok = remove_tree(src, 0);
+                fs_tell_changed(src, dst);
+                g_job.ncreated--;  /* the copy is now the only one: keep it */
+            }
         }
-        snprintf(g_job.created[g_job.ncreated++], sizeof(g_job.created[0]), "%s", dst);
-        ok = copy_tree(src, dst, buf);
-        if (ok && g_job.op == JOB_MOVE) {
-            ok = remove_tree(src, 0);
-            fs_tell_changed(src, dst);
-            g_job.ncreated--;  /* the copy is now the only one: keep it */
+        if (g_job.cancel && g_job.op != JOB_DELETE && g_job.op != JOB_EXTRACT)
+            for (int i = 0; i < g_job.ncreated; i++) remove_tree(g_job.created[i], 0);
+        free(buf);
+        if (g_job.free_ctx && g_job.ctx) g_job.free_ctx(g_job.ctx);
+        g_job.ctx = NULL;
+        g_job.free_ctx = NULL;
+
+        pthread_mutex_lock(&g_job.lock);
+        int final_state = g_job.cancel ? JS_CANCELLED : ok && !g_job.error[0] ? JS_DONE : JS_FAILED;
+        log_line("fs: %s of %d item(s) %s%s%s", names[g_job.op], g_job.n, states[final_state], g_job.error[0] ? ": " : "",
+                 g_job.error);
+        if (!g_job.stop_all && !g_job.cancel && g_job.qcount > 0) {
+            fs_qitem_t next = g_job.queue[0];
+            if (g_job.qcount > 1) memmove(&g_job.queue[0], &g_job.queue[1], sizeof(g_job.queue[0]) * (size_t)(g_job.qcount - 1));
+            g_job.qcount--;
+            g_job.op = next.op;
+            g_job.n = next.n;
+            for (int i = 0; i < next.n; i++) memcpy(g_job.paths[i], next.paths[i], FS_PATH_MAX);
+            free(next.paths);
+            snprintf(g_job.to, sizeof(g_job.to), "%s", next.to);
+            g_job.fn = next.fn;
+            g_job.ctx = next.ctx;
+            g_job.free_ctx = next.free_ctx;
+            g_job.done = 0;
+            g_job.total = next.total;
+            g_job.current[0] = g_job.error[0] = g_job.code[0] = 0;
+            g_job.cancel = 0;
+            g_job.ncreated = 0;
+            g_job.state = JS_RUNNING;
+            pthread_mutex_unlock(&g_job.lock);
+            if (g_job.op != JOB_EXTRACT) {
+                long long tot = 0;
+                for (int i = 0; i < g_job.n; i++) tot += measure(g_job.paths[i], g_job.op == JOB_DELETE);
+                pthread_mutex_lock(&g_job.lock);
+                g_job.total = tot;
+                pthread_mutex_unlock(&g_job.lock);
+            }
+            continue;
         }
+        g_job.state = final_state;
+        g_job.current[0] = 0;
+        pthread_mutex_unlock(&g_job.lock);
+        break;
     }
-    if (g_job.cancel && g_job.op != JOB_DELETE && g_job.op != JOB_EXTRACT)
-        for (int i = 0; i < g_job.ncreated; i++) remove_tree(g_job.created[i], 0);
-    free(buf);
-    pthread_mutex_lock(&g_job.lock);
-    g_job.state = g_job.cancel ? JS_CANCELLED : ok && !g_job.error[0] ? JS_DONE : JS_FAILED;
-    g_job.current[0] = 0;
-    pthread_mutex_unlock(&g_job.lock);
-    static const char *names[] = { "copy", "move", "delete", "extraction" }, *states[] = { "", "done", "failed", "cancelled" };
-    log_line("fs: %s of %d item(s) %s%s%s", names[g_job.op], g_job.n, states[g_job.state], g_job.error[0] ? ": " : "",
-             g_job.error);
     return NULL;
 }
 
@@ -521,13 +583,6 @@ static int job_start(int op, const char *const *paths, int n, const char *to, ch
         snprintf(err, errn, "nothing selected, or too many items");
         return 0;
     }
-    pthread_mutex_lock(&g_job.lock);
-    int running = g_job.present && g_job.state == JS_RUNNING;
-    pthread_mutex_unlock(&g_job.lock);
-    if (running) {
-        snprintf(err, errn, "another file operation is running");
-        return 0;
-    }
     if (op != JOB_DELETE) {
         struct stat st;
         if (!fs_resolve(to, dir, sizeof(dir)) || stat(dir, &st) != 0 || !S_ISDIR(st.st_mode)) {
@@ -535,30 +590,60 @@ static int job_start(int op, const char *const *paths, int n, const char *to, ch
             return 0;
         }
     }
-    if (g_job.has_thread) {
-        pthread_join(g_job.thread, NULL);
-        g_job.has_thread = 0;
+    char (*checked)[FS_PATH_MAX] = calloc((size_t)n, FS_PATH_MAX);
+    if (!checked) {
+        snprintf(err, errn, "out of memory");
+        return 0;
     }
-    static char checked[JOB_MAX][FS_PATH_MAX];
     for (int i = 0; i < n; i++) {
         if (!fs_resolve(paths[i], resolved, sizeof(resolved))) {
+            free(checked);
             snprintf(err, errn, "an item is outside the allowed drives");
             return 0;
         }
         if (op != JOB_COPY && fs_is_root(resolved)) {
+            free(checked);
             snprintf(err, errn, "a drive itself cannot be moved or deleted");
             return 0;
         }
         if (op != JOB_COPY && busy(resolved)) {
+            free(checked);
             snprintf(err, errn, "a download or an installation is using %s", resolved);
             return 0;
         }
         if (op != JOB_DELETE && inside(dir, resolved)) {
+            free(checked);
             snprintf(err, errn, "a folder cannot go inside itself");
             return 0;
         }
         snprintf(checked[i], FS_PATH_MAX, "%s", resolved);
     }
+    pthread_mutex_lock(&g_job.lock);
+    if (g_job.present && g_job.state == JS_RUNNING) {
+        if (g_job.qcount >= FS_QUEUE_MAX) {
+            pthread_mutex_unlock(&g_job.lock);
+            free(checked);
+            snprintf(err, errn, "too many file operations queued");
+            return 0;
+        }
+        fs_qitem_t *q = &g_job.queue[g_job.qcount++];
+        memset(q, 0, sizeof(*q));
+        q->op = op;
+        q->n = n;
+        q->paths = checked;
+        snprintf(q->to, sizeof(q->to), "%s", dir);
+        pthread_mutex_unlock(&g_job.lock);
+        log_line("fs: queued %s of %d item(s)", op == JOB_COPY ? "copy" : op == JOB_MOVE ? "move" : "delete", n);
+        return 1;
+    }
+    pthread_t old_th = g_job.thread;
+    int join_old = g_job.has_thread;
+    g_job.has_thread = 0;
+    pthread_mutex_unlock(&g_job.lock);
+    if (join_old) pthread_join(old_th, NULL);
+
+    long long total = 0;
+    for (int i = 0; i < n; i++) total += measure(checked[i], op == JOB_DELETE);
     pthread_mutex_lock(&g_job.lock);
     g_job.present = 1;
     g_job.state = JS_RUNNING;
@@ -566,37 +651,64 @@ static int job_start(int op, const char *const *paths, int n, const char *to, ch
     g_job.n = n;
     for (int i = 0; i < n; i++) memcpy(g_job.paths[i], checked[i], FS_PATH_MAX);
     snprintf(g_job.to, sizeof(g_job.to), "%s", dir);
+    g_job.fn = NULL;
+    g_job.ctx = NULL;
+    g_job.free_ctx = NULL;
     g_job.done = 0;
-    g_job.total = 0;
-    g_job.current[0] = g_job.error[0] = g_job.code[0] = 0;
-    g_job.cancel = 0;
-    g_job.ncreated = 0;
-    pthread_mutex_unlock(&g_job.lock);
-    long long total = 0;
-    for (int i = 0; i < n; i++) total += measure(checked[i], op == JOB_DELETE);
     g_job.total = total;
+    g_job.current[0] = g_job.error[0] = g_job.code[0] = 0;
+    g_job.cancel = g_job.stop_all = 0;
+    g_job.ncreated = 0;
+    free(checked);
     if (!thread_start(&g_job.thread, job_main, NULL, "file job")) {
         g_job.state = JS_FAILED;
+        pthread_mutex_unlock(&g_job.lock);
         snprintf(err, errn, "could not start the job");
         return 0;
     }
     g_job.has_thread = 1;
+    pthread_mutex_unlock(&g_job.lock);
     log_line("fs: %s of %d item(s)%s%s started", op == JOB_COPY ? "copy" : op == JOB_MOVE ? "move" : "delete", n,
              op == JOB_DELETE ? "" : " to ", op == JOB_DELETE ? "" : dir);
     return 1;
 }
 
-int fs_job_begin(const char *path, const char *to, char *err, size_t errn)
+int fs_job_enqueue(const char *path, const char *to, int (*fn)(void *ctx), void *ctx, void (*free_ctx)(void *),
+                   char *err, size_t errn)
 {
     pthread_mutex_lock(&g_job.lock);
-    int running = g_job.present && g_job.state == JS_RUNNING;
-    pthread_mutex_unlock(&g_job.lock);
-    if (running) {
-        snprintf(err, errn, "another file operation is running");
-        return 0;
+    if (g_job.present && g_job.state == JS_RUNNING) {
+        if (g_job.qcount >= FS_QUEUE_MAX) {
+            pthread_mutex_unlock(&g_job.lock);
+            snprintf(err, errn, "too many file operations queued");
+            return 0;
+        }
+        char (*paths)[FS_PATH_MAX] = calloc(1, FS_PATH_MAX);
+        if (!paths) {
+            pthread_mutex_unlock(&g_job.lock);
+            snprintf(err, errn, "out of memory");
+            return 0;
+        }
+        snprintf(paths[0], FS_PATH_MAX, "%s", path);
+        fs_qitem_t *q = &g_job.queue[g_job.qcount++];
+        memset(q, 0, sizeof(*q));
+        q->op = JOB_EXTRACT;
+        q->n = 1;
+        q->paths = paths;
+        snprintf(q->to, sizeof(q->to), "%s", to);
+        q->fn = fn;
+        q->ctx = ctx;
+        q->free_ctx = free_ctx;
+        pthread_mutex_unlock(&g_job.lock);
+        log_line("fs: queued extraction of %s", path);
+        return 1;
     }
-    if (g_job.has_thread) pthread_join(g_job.thread, NULL);
+    pthread_t old_th = g_job.thread;
+    int join_old = g_job.has_thread;
     g_job.has_thread = 0;
+    pthread_mutex_unlock(&g_job.lock);
+    if (join_old) pthread_join(old_th, NULL);
+
     pthread_mutex_lock(&g_job.lock);
     g_job.present = 1;
     g_job.state = JS_RUNNING;
@@ -604,22 +716,22 @@ int fs_job_begin(const char *path, const char *to, char *err, size_t errn)
     g_job.n = 1;
     snprintf(g_job.paths[0], FS_PATH_MAX, "%s", path);
     snprintf(g_job.to, sizeof(g_job.to), "%s", to);
+    g_job.fn = fn;
+    g_job.ctx = ctx;
+    g_job.free_ctx = free_ctx;
     g_job.done = g_job.total = 0;
     g_job.current[0] = g_job.error[0] = g_job.code[0] = 0;
-    g_job.cancel = g_job.ncreated = 0;
-    pthread_mutex_unlock(&g_job.lock);
-    return 1;
-}
-
-int fs_job_launch(int (*fn)(void), char *err, size_t errn)
-{
-    g_job.fn = fn;
+    g_job.cancel = g_job.stop_all = g_job.ncreated = 0;
     if (!thread_start(&g_job.thread, job_main, NULL, "file job")) {
         g_job.state = JS_FAILED;
+        g_job.ctx = NULL;
+        g_job.free_ctx = NULL;
+        pthread_mutex_unlock(&g_job.lock);
         snprintf(err, errn, "could not start the job");
         return 0;
     }
     g_job.has_thread = 1;
+    pthread_mutex_unlock(&g_job.lock);
     return 1;
 }
 
@@ -709,7 +821,11 @@ int fs_delete(const char *const *paths, int n, char *err, size_t errn)
 
 void fs_job_cancel(void)
 {
+    pthread_mutex_lock(&g_job.lock);
     g_job.cancel = 1;
+    for (int i = 0; i < g_job.qcount; i++) free_qitem(&g_job.queue[i]);
+    g_job.qcount = 0;
+    pthread_mutex_unlock(&g_job.lock);
 }
 
 void fs_job_json(jb_t *b)
@@ -719,8 +835,8 @@ void fs_job_json(jb_t *b)
     if (!g_job.present) {
         jb_printf(b, "\"job\":null");
     } else {
-        jb_printf(b, "\"job\":{\"op\":\"%s\",\"state\":\"%s\",\"count\":%d,\"total\":%lld,\"done\":%lld,\"current\":",
-                  ops[g_job.op], states[g_job.state], g_job.n, g_job.total, g_job.done);
+        jb_printf(b, "\"job\":{\"op\":\"%s\",\"state\":\"%s\",\"count\":%d,\"queued\":%d,\"total\":%lld,\"done\":%lld,\"current\":",
+                  ops[g_job.op], states[g_job.state], g_job.n, g_job.qcount, g_job.total, g_job.done);
         jb_str(b, g_job.current);
         jb_printf(b, ",\"to\":");
         jb_str(b, g_job.to);
@@ -735,9 +851,14 @@ void fs_job_json(jb_t *b)
 
 void fs_stop(void)
 {
+    pthread_mutex_lock(&g_job.lock);
     g_job.cancel = 1;
-    if (g_job.has_thread) {
-        pthread_join(g_job.thread, NULL);
-        g_job.has_thread = 0;
-    }
+    g_job.stop_all = 1;
+    for (int i = 0; i < g_job.qcount; i++) free_qitem(&g_job.queue[i]);
+    g_job.qcount = 0;
+    pthread_t th = g_job.thread;
+    int join_th = g_job.has_thread;
+    g_job.has_thread = 0;
+    pthread_mutex_unlock(&g_job.lock);
+    if (join_th) pthread_join(th, NULL);
 }

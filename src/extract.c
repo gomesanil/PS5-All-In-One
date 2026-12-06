@@ -29,16 +29,17 @@
 #define CHECK_EACH (256LL * 1024 * 1024)
 #define OUT_MAX    (FS_PATH_MAX * 2)
 #define XZ_MEM     (1200ULL * 1024 * 1024)
+#define LIST_MAX   1000
 
-static struct {
+typedef struct {
     char path[FS_PATH_MAX], to[FS_PATH_MAX], password[256];
     int subfolder, delete_after;
-} g_req;
-
-static char g_pkg[EXHIST_PKGS][EXHIST_NAME];  /* packages that came out, inside the folder */
-static int g_npkg;
-
-static int g_asks_password;    /* the page asks for it: not a failure to notify about */
+    char **only;
+    int nonly;
+    char pkg[EXHIST_PKGS][EXHIST_NAME];
+    int npkg;
+    int asks_password;
+} extract_req_t;
 
 typedef struct {
     arc_t *a;
@@ -158,10 +159,43 @@ static la_int64_t src_skip(struct archive *la, void *data, la_int64_t n)
     return n;
 }
 
-static void wipe_password(void)
+static void free_req(void *p)
 {
-    volatile char *p = g_req.password;
-    for (size_t i = 0; i < sizeof(g_req.password); i++) p[i] = 0;
+    extract_req_t *req = p;
+    if (!req) return;
+    volatile char *pw = req->password;
+    for (size_t i = 0; i < sizeof(req->password); i++) pw[i] = 0;
+    for (int i = 0; i < req->nonly; i++) free(req->only[i]);
+    free(req->only);
+    free(req);
+}
+
+static void norm_entry(const char *in, char *out, size_t n)
+{
+    size_t o = 0;
+    if (!in) in = "";
+    while (*in == '/' || *in == '\\' || (in[0] == '.' && (in[1] == '/' || in[1] == '\\')))
+        in += in[0] == '.' ? 2 : 1;
+    for (; *in && o + 1 < n; in++) out[o++] = *in == '\\' ? '/' : *in;
+    while (o > 0 && out[o - 1] == '/') o--;
+    out[o] = 0;
+}
+
+static int want_entry(const extract_req_t *req, const char *raw)
+{
+    char e[300], w[300];
+    if (!req || req->nonly <= 0) return 1;
+    norm_entry(raw, e, sizeof(e));
+    if (!e[0]) return 0;
+    for (int i = 0; i < req->nonly; i++) {
+        norm_entry(req->only[i], w, sizeof(w));
+        if (!w[0]) continue;
+        if (!strcmp(e, w)) return 1;
+        size_t wl = strlen(w), el = strlen(e);
+        if (!strncmp(e, w, wl) && e[wl] == '/') return 1;
+        if (!strncmp(w, e, el) && w[el] == '/') return 1;
+    }
+    return 0;
 }
 
 /* Where an entry goes under root. Returns 0 for a name that tries to leave it or is too long, and -1 for
@@ -247,7 +281,7 @@ static const char *entry_name(struct archive_entry *e)
     return n ? n : "";
 }
 
-static int fail_la(struct archive *la, int had_password, const char *name)
+static int fail_la(extract_req_t *req, struct archive *la, int had_password, const char *name)
 {
     const char *m = archive_error_string(la);
     char msg[192];
@@ -259,7 +293,7 @@ static int fail_la(struct archive *la, int had_password, const char *name)
         return 0;
     }
     if (strstr(m, "assphrase") || strstr(m, "ncrypt")) {
-        g_asks_password = 1;
+        if (req) req->asks_password = 1;
         fs_job_error(had_password ? "wrong_password" : "need_password", had_password ? "wrong password" : "password needed");
         return 0;
     }
@@ -281,7 +315,7 @@ static int free_for(const char *dir, long long need)
 
 /* Extracting without a new folder: nothing in the target may have the name of what is at path's top.
  * last keeps the one looked at, as entries come in order. */
-static int top_is_free(const char *tmp, const char *path, char *last)
+static int top_is_free(const extract_req_t *req, const char *tmp, const char *path, char *last)
 {
     char top[256], there[OUT_MAX], msg[192];
     struct stat st;
@@ -289,7 +323,7 @@ static int top_is_free(const char *tmp, const char *path, char *last)
     snprintf(top, sizeof(top), "%.*s", (int)strcspn(p, "/"), p);
     if (!strcmp(top, last)) return 1;
     strcpy(last, top);
-    snprintf(there, sizeof(there), "%s/%s", g_req.to, top);
+    snprintf(there, sizeof(there), "%s/%s", req->to, top);
     if (lstat(there, &st) != 0) return 1;
     snprintf(msg, sizeof(msg), "%.160s", top);
     fs_job_error("exists", msg);
@@ -297,7 +331,7 @@ static int top_is_free(const char *tmp, const char *path, char *last)
 }
 
 /* Moves what is in tmp to the target: all of it, or nothing */
-static __attribute__((noinline)) int move_out(const char *tmp)
+static __attribute__((noinline)) int move_out(const extract_req_t *req, const char *tmp)
 {
     char (*name)[256] = NULL, from[OUT_MAX], to[OUT_MAX];
     int n = 0, moved = 0, ok = 1;
@@ -311,7 +345,7 @@ static __attribute__((noinline)) int move_out(const char *tmp)
         if (!ok) break;
         name = p;
         snprintf(name[n++], sizeof(*name), "%.255s", e->d_name);
-        snprintf(to, sizeof(to), "%s/%s", g_req.to, e->d_name);
+        snprintf(to, sizeof(to), "%s/%s", req->to, e->d_name);
         if (lstat(to, &st) == 0) {
             fs_job_error("exists", e->d_name);
             ok = 0;
@@ -321,7 +355,7 @@ static __attribute__((noinline)) int move_out(const char *tmp)
     else ok = 0;
     for (; ok && moved < n; moved++) {
         snprintf(from, sizeof(from), "%s/%s", tmp, name[moved]);
-        snprintf(to, sizeof(to), "%s/%s", g_req.to, name[moved]);
+        snprintf(to, sizeof(to), "%s/%s", req->to, name[moved]);
         if (rename(from, to) != 0) {
             ok = 0;
             break;
@@ -329,7 +363,7 @@ static __attribute__((noinline)) int move_out(const char *tmp)
     }
     while (!ok && moved-- > 0) {
         snprintf(from, sizeof(from), "%s/%s", tmp, name[moved]);
-        snprintf(to, sizeof(to), "%s/%s", g_req.to, name[moved]);
+        snprintf(to, sizeof(to), "%s/%s", req->to, name[moved]);
         rename(to, from);
     }
     free(name);
@@ -338,24 +372,49 @@ static __attribute__((noinline)) int move_out(const char *tmp)
     return ok;
 }
 
-static void note_pkg(const char *inner)
+static void note_pkg(extract_req_t *req, const char *inner)
 {
     const char *dot = strrchr(inner, '.');
     if (!dot || (strcasecmp(dot, ".pkg") && strcasecmp(dot, ".fpkg"))) return;
-    if (g_npkg < EXHIST_PKGS && strlen(inner) < EXHIST_NAME) snprintf(g_pkg[g_npkg++], EXHIST_NAME, "%s", inner);
+    if (req->npkg < EXHIST_PKGS && strlen(inner) < EXHIST_NAME) snprintf(req->pkg[req->npkg++], EXHIST_NAME, "%s", inner);
 }
 
 /* One that only waits for its password is not an extraction that ended */
-static void record(int ok, const char *out)
+static void record(extract_req_t *req, int ok, const char *out)
 {
     char code[20], error[192];
-    if (!ok && g_asks_password) return;
+    if (!ok && req->asks_password) return;
     fs_job_failure(code, sizeof(code), error, sizeof(error));
-    exhist_t e = { g_req.path, out, ok ? "done" : fs_job_cancelled() ? "cancelled" : "failed", code, error, g_pkg, ok ? g_npkg : 0 };
+    exhist_t e = { req->path, out, ok ? "done" : fs_job_cancelled() ? "cancelled" : "failed", code, error, req->pkg, ok ? req->npkg : 0 };
     exhist_add(&e);
 }
 
-static __attribute__((noinline)) int run(arc_t *a, const char *tmp)
+static int open_la(source_t *src, arc_t *a, const char *pw, struct archive **out_la)
+{
+    struct archive *la = archive_read_new();
+    int pack = arc_pack(a);
+    *out_la = la;
+    if (!la) return 0;
+    if (pack) {
+        archive_read_support_format_tar(la);
+    } else {
+        archive_read_support_format_zip(la);
+        archive_read_support_format_7zip(la);
+        archive_read_support_format_rar(la);
+        archive_read_support_format_rar5(la);
+    }
+    if (!pack) archive_read_set_option(la, "zip", "ignorecrc32", NULL);
+    if (pw && pw[0]) archive_read_add_passphrase(la, pw);
+    archive_read_set_read_callback(la, src_read);
+    if (pack != ARC_TAR_GZ && pack != ARC_TAR_XZ) {
+        archive_read_set_seek_callback(la, src_seek);
+        archive_read_set_skip_callback(la, src_skip);
+    }
+    archive_read_set_callback_data(la, src);
+    return archive_read_open1(la) >= ARCHIVE_WARN;
+}
+
+static __attribute__((noinline)) int run(extract_req_t *req, arc_t *a, const char *tmp)
 {
     char msg[192], path[OUT_MAX], name[300], top[256] = "";
     source_t src;
@@ -365,39 +424,25 @@ static __attribute__((noinline)) int run(arc_t *a, const char *tmp)
     src.in = malloc(READ_BUF);
     char *out = malloc(WRITE_BUF);
     blake2sp_state *b2 = malloc(sizeof(*b2));
-    struct archive *la = archive_read_new();
-    int ok = src.buf && src.in && out && b2 && la, index = 0, had_pw = g_req.password[0] != 0, pack = arc_pack(a), r;
+    struct archive *la = NULL;
+    int ok = src.buf && src.in && out && b2, index = 0, had_pw = req->password[0] != 0, pack = arc_pack(a), r;
     long long since_check = 0, told = 0;
     if (!ok) fs_job_error("memory", "out of memory");
-    if (ok) {
-        if (pack) {
-            archive_read_support_format_tar(la);
-        } else {
-            archive_read_support_format_zip(la);
-            archive_read_support_format_7zip(la);
-            archive_read_support_format_rar(la);
-            archive_read_support_format_rar5(la);
-        }
-        if (!pack) archive_read_set_option(la, "zip", "ignorecrc32", NULL);
-        if (had_pw) archive_read_add_passphrase(la, g_req.password);
-        archive_read_set_read_callback(la, src_read);
-        if (pack != ARC_TAR_GZ && pack != ARC_TAR_XZ) {
-            archive_read_set_seek_callback(la, src_seek);
-            archive_read_set_skip_callback(la, src_skip);
-        }
-        archive_read_set_callback_data(la, &src);
-        if (archive_read_open1(la) < ARCHIVE_WARN) ok = fail_la(la, had_pw, "archive");
-    }
+    if (ok && !open_la(&src, a, req->password, &la)) ok = la ? fail_la(req, la, had_pw, "archive") : 0;
     while (ok && !fs_job_cancelled()) {
         struct archive_entry *e;
         r = archive_read_next_header(la, &e);
         if (r == ARCHIVE_EOF) break;
         if (r < ARCHIVE_WARN) {
-            ok = fail_la(la, had_pw, "archive");
+            ok = fail_la(req, la, had_pw, "archive");
             break;
         }
         snprintf(name, sizeof(name), "%s", entry_name(e));
         sum_t sum = { arc_mac(a, index++), 0, b2 };
+        if (!want_entry(req, name)) {
+            archive_read_data_skip(la);
+            continue;
+        }
         if (archive_entry_symlink(e) || archive_entry_filetype(e) == AE_IFLNK) {
             log_line("extract: link left out");
             continue;
@@ -418,7 +463,7 @@ static __attribute__((noinline)) int run(arc_t *a, const char *tmp)
             log_line("extract: an entry that is not a file was left out");
             continue;
         }
-        if (!g_req.subfolder && !top_is_free(tmp, path, top)) {
+        if (!req->subfolder && !top_is_free(req, tmp, path, top)) {
             ok = 0;
             break;
         }
@@ -440,7 +485,7 @@ static __attribute__((noinline)) int run(arc_t *a, const char *tmp)
         for (;;) {
             la_ssize_t n = fs_job_cancelled() ? 0 : archive_read_data(la, out + fill, WRITE_BUF - fill);
             if (n < 0) {
-                ok = fail_la(la, had_pw, name);
+                ok = fail_la(req, la, had_pw, name);
                 break;
             }
             if (sum.mac && sum.mac->kind == 1) sum.crc = (uint32_t)crc32(sum.crc, (Bytef *)out + fill, (uInt)n);
@@ -478,12 +523,12 @@ static __attribute__((noinline)) int run(arc_t *a, const char *tmp)
             fs_job_error("damaged", msg);
             ok = 0;
         }
-        if (ok) note_pkg(path + strlen(tmp) + 1);
+        if (ok) note_pkg(req, path + strlen(tmp) + 1);
     }
     /* A packed tar ends before its file does: the checksum is at the very end */
     const void *rest;
-    while (ok && pack > ARC_TAR && !fs_job_cancelled() && (r = (int)src_read(la, &src, &rest)) != 0)
-        if (r < 0) ok = fail_la(la, 0, "archive");
+    while (ok && pack > ARC_TAR && !req->nonly && !fs_job_cancelled() && (r = (int)src_read(la, &src, &rest)) != 0)
+        if (r < 0) ok = fail_la(req, la, 0, "archive");
     if (src.on && pack == ARC_TAR_GZ) inflateEnd(&src.z);
     if (src.on && pack == ARC_TAR_XZ) lzma_end(&src.x);
     if (la) archive_read_free(la);
@@ -517,38 +562,38 @@ static void base_name(const char *path, char *out, size_t n)
     snprintf(out, n, "%s", clean);
 }
 
-static int job(void)
+static int job(void *ctx)
 {
+    extract_req_t *req = ctx;
     char err[160], base[256], tmp[OUT_MAX], final[OUT_MAX];
     static const char *const codes[] = { "", "damaged", "missing", "need_password", "wrong_password", "read" };
     int code, known, ok = 0;
-    fs_job_current(g_req.path);
-    g_asks_password = 0;
-    g_npkg = 0;
-    snprintf(final, sizeof(final), "%s", g_req.to);
-    arc_t *a = arc_open(g_req.path, g_req.password, &code, err, sizeof(err));
+    fs_job_current(req->path);
+    req->asks_password = 0;
+    req->npkg = 0;
+    snprintf(final, sizeof(final), "%s", req->to);
+    arc_t *a = arc_open(req->path, req->password, &code, err, sizeof(err));
     if (!a) {
         fs_job_error(codes[code], code == ARC_NEED_PASSWORD ? "password needed" : code == ARC_WRONG_PASSWORD ? "wrong password" : err);
-        if (code != ARC_NEED_PASSWORD && code != ARC_WRONG_PASSWORD) notify_ps5(ui_text(UI_EXTRACT_FAILED), strrchr(g_req.path, '/') + 1);
-        g_asks_password = code == ARC_NEED_PASSWORD || code == ARC_WRONG_PASSWORD;
-        record(0, final);
-        wipe_password();
+        if (code != ARC_NEED_PASSWORD && code != ARC_WRONG_PASSWORD) notify_ps5(ui_text(UI_EXTRACT_FAILED), strrchr(req->path, '/') + 1);
+        req->asks_password = code == ARC_NEED_PASSWORD || code == ARC_WRONG_PASSWORD;
+        record(req, 0, final);
         return 0;
     }
     const arc_parts_t *p = arc_parts(a);
     long long need = arc_unpacked(a, &known);
     if (arc_pack(a)) need = arc_size(a);
-    log_line("extract: %s, %d part(s), %lld bytes unpacked%s", strrchr(g_req.path, '/') + 1, p->n, need, known ? "" : " or more");
+    log_line("extract: %s, %d part(s), %lld bytes unpacked%s", strrchr(req->path, '/') + 1, p->n, need, known ? "" : " or more");
     fs_job_total(need);
-    base_name(g_req.path, base, sizeof(base));
-    snprintf(tmp, sizeof(tmp), "%s/%s.extracting", g_req.to, base);
+    base_name(req->path, base, sizeof(base));
+    snprintf(tmp, sizeof(tmp), "%s/%s.extracting", req->to, base);
     for (int i = 0; i < p->n; i++)
         if (fs_path_busy(p->path[i])) {
             fs_job_error("busy", "a part is still being downloaded");
             goto out;
         }
-    if (!free_for(g_req.to, need)) goto out;
-    if (arc_largest(a) >= 4294967295LL && fs_is_fat32(g_req.to)) {
+    if (!free_for(req->to, req->nonly ? 0 : need)) goto out;
+    if (!req->nonly && arc_largest(a) >= 4294967295LL && fs_is_fat32(req->to)) {
         fs_job_error("space", "this drive is FAT32 and the archive has a file larger than 4 GB");
         goto out;
     }
@@ -558,12 +603,12 @@ static int job(void)
         fs_job_error("write", err);
         goto out;
     }
-    ok = run(a, tmp);
-    if (ok && !g_req.subfolder) {
-        ok = move_out(tmp);
+    ok = run(req, a, tmp);
+    if (ok && !req->subfolder) {
+        ok = move_out(req, tmp);
         if (ok) log_line("extract: done");
     } else if (ok) {
-        fs_free_name(g_req.to, base, final, sizeof(final));
+        fs_free_name(req->to, base, final, sizeof(final));
         if (rename(tmp, final) != 0) {
             fs_job_error("write", "the files were extracted but the folder could not be renamed");
             ok = 0;
@@ -573,21 +618,20 @@ static int job(void)
     } else {
         fs_remove_tree(tmp);
     }
-    for (int i = 0; ok && g_req.delete_after && i < p->n; i++) {
+    for (int i = 0; ok && req->delete_after && i < p->n; i++) {
         if (unlink(p->path[i]) == 0) fs_tell_changed(p->path[i], NULL);
         else log_line("extract: %s could not be deleted (%s)", p->path[i], strerror(errno));
     }
 out:
-    if (!fs_job_cancelled() && !g_asks_password)
-        notify_ps5(ui_text(ok ? UI_EXTRACT_DONE : UI_EXTRACT_FAILED), strrchr(g_req.path, '/') + 1);
-    record(ok, final);
+    if (!fs_job_cancelled() && !req->asks_password)
+        notify_ps5(ui_text(ok ? UI_EXTRACT_DONE : UI_EXTRACT_FAILED), strrchr(req->path, '/') + 1);
+    record(req, ok, final);
     arc_close(a);
-    wipe_password();
     return ok;
 }
 
-int extract_start(const char *path, const char *to, const char *password, int subfolder, int delete_after, char *err,
-                  size_t errn)
+int extract_start_only(const char *path, const char *to, const char *password, int subfolder, int delete_after,
+                       const char *const *only, int nonly, char *err, size_t errn)
 {
     char p[FS_PATH_MAX], d[FS_PATH_MAX];
     struct stat st;
@@ -599,11 +643,121 @@ int extract_start(const char *path, const char *to, const char *password, int su
         snprintf(err, errn, "the target folder is outside the allowed drives");
         return 0;
     }
-    if (!fs_job_begin(p, d, err, errn)) return 0;
-    snprintf(g_req.path, sizeof(g_req.path), "%s", p);
-    snprintf(g_req.to, sizeof(g_req.to), "%s", d);
-    snprintf(g_req.password, sizeof(g_req.password), "%s", password ? password : "");
-    g_req.subfolder = subfolder;
-    g_req.delete_after = delete_after;
-    return fs_job_launch(job, err, errn);
+    extract_req_t *req = calloc(1, sizeof(*req));
+    if (!req) {
+        snprintf(err, errn, "out of memory");
+        return 0;
+    }
+    snprintf(req->path, sizeof(req->path), "%s", p);
+    snprintf(req->to, sizeof(req->to), "%s", d);
+    snprintf(req->password, sizeof(req->password), "%s", password ? password : "");
+    req->subfolder = subfolder;
+    req->delete_after = delete_after;
+    if (only && nonly > 0) {
+        req->only = calloc((size_t)nonly, sizeof(char *));
+        if (!req->only) {
+            free_req(req);
+            snprintf(err, errn, "out of memory");
+            return 0;
+        }
+        for (int i = 0; i < nonly; i++) {
+            req->only[i] = strdup(only[i]);
+            if (!req->only[i]) {
+                free_req(req);
+                snprintf(err, errn, "out of memory");
+                return 0;
+            }
+            req->nonly++;
+        }
+    }
+    if (!fs_job_enqueue(p, d, job, req, free_req, err, errn)) {
+        free_req(req);
+        return 0;
+    }
+    return 1;
+}
+
+int extract_start(const char *path, const char *to, const char *password, int subfolder, int delete_after, char *err,
+                  size_t errn)
+{
+    return extract_start_only(path, to, password, subfolder, delete_after, NULL, 0, err, errn);
+}
+
+int extract_list(const char *path, const char *password, jb_t *b, char *code_out, size_t cn, char *err, size_t errn)
+{
+    static const char *const codes[] = { "", "damaged", "missing", "need_password", "wrong_password", "read" };
+    char p[FS_PATH_MAX], clean[300];
+    struct stat st;
+    if (code_out && cn) code_out[0] = 0;
+    if (!fs_resolve(path, p, sizeof(p)) || stat(p, &st) != 0 || !S_ISREG(st.st_mode)) {
+        snprintf(err, errn, "the archive was not found in the allowed drives");
+        return 0;
+    }
+    int code = 0;
+    arc_t *a = arc_open(p, password ? password : "", &code, err, errn);
+    if (!a) {
+        if (code_out && cn) snprintf(code_out, cn, "%s", codes[code]);
+        if (code == ARC_NEED_PASSWORD) snprintf(err, errn, "password needed");
+        else if (code == ARC_WRONG_PASSWORD) snprintf(err, errn, "wrong password");
+        return 0;
+    }
+    source_t src;
+    memset(&src, 0, sizeof(src));
+    src.a = a;
+    src.buf = malloc(READ_BUF);
+    src.in = malloc(READ_BUF);
+    struct archive *la = NULL;
+    int pack = arc_pack(a), ok = src.buf && src.in && open_la(&src, a, password, &la);
+    int count = 0, truncated = 0, r;
+    if (!ok) {
+        if (la) {
+            const char *m = archive_error_string(la);
+            snprintf(err, errn, "%s", m ? m : "cannot open archive");
+            if (m && (strstr(m, "assphrase") || strstr(m, "ncrypt")) && code_out && cn)
+                snprintf(code_out, cn, "%s", password && password[0] ? "wrong_password" : "need_password");
+        } else {
+            snprintf(err, errn, "out of memory");
+        }
+    } else {
+        jb_printf(b, "{\"entries\":[");
+        struct archive_entry *e = NULL;
+        while ((r = archive_read_next_header(la, &e)) != ARCHIVE_EOF) {
+            if (r < ARCHIVE_WARN) {
+                const char *m = archive_error_string(la);
+                if (!m) m = "cannot read archive";
+                snprintf(err, errn, "%s", m);
+                if ((strstr(m, "assphrase") || strstr(m, "ncrypt")) && code_out && cn)
+                    snprintf(code_out, cn, "%s", password && password[0] ? "wrong_password" : "need_password");
+                ok = 0;
+                break;
+            }
+            if (archive_entry_symlink(e) || archive_entry_filetype(e) == AE_IFLNK) {
+                archive_read_data_skip(la);
+                continue;
+            }
+            norm_entry(entry_name(e), clean, sizeof(clean));
+            int is_dir = archive_entry_filetype(e) == AE_IFDIR;
+            if (!clean[0] || is_dir) {
+                archive_read_data_skip(la);
+                continue;
+            }
+            if (count >= LIST_MAX) {
+                truncated = 1;
+                break;
+            }
+            jb_printf(b, "%s{\"name\":", count ? "," : "");
+            jb_str(b, clean);
+            jb_printf(b, ",\"dir\":false,\"size\":%lld}", (long long)archive_entry_size(e));
+            count++;
+            archive_read_data_skip(la);
+        }
+        jb_printf(b, "],\"truncated\":%s}", truncated ? "true" : "false");
+    }
+    if (la) archive_read_free(la);
+    if (src.on && pack == ARC_TAR_GZ) inflateEnd(&src.z);
+    if (src.on && pack == ARC_TAR_XZ) lzma_end(&src.x);
+    free(src.buf);
+    free(src.in);
+    arc_close(a);
+    return ok;
 }
