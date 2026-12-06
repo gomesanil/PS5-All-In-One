@@ -477,8 +477,53 @@ static int is_title_installed(const char *title_id)
     return 0;
 }
 
+static void installed_title_name(const char *title_id, char *out, size_t n)
+{
+    out[0] = 0;
+#ifdef __PROSPERO__
+    static const char *const jp[] = { "/user/appmeta/%s/param.json", "/user/app/%s/sce_sys/param.json", NULL };
+    static const char *const sp[] = { "/user/appmeta/%s/param.sfo", "/user/app/%s/sce_sys/param.sfo", NULL };
+    char p[128];
+    if (!valid_title_id(title_id)) return;
+    for (int i = 0; jp[i] && !out[0]; i++) {
+        snprintf(p, sizeof(p), jp[i], title_id);
+        FILE *f = fopen(p, "rb");
+        if (!f) continue;
+        char *buf = calloc(1, 65536);
+        size_t got = buf ? fread(buf, 1, 65535, f) : 0;
+        fclose(f);
+        if (got > 0) {
+            pkg_info_t tmp = { 0 };
+            read_param_json(buf, &tmp);
+            if (tmp.name[0]) snprintf(out, n, "%s", tmp.name);
+        }
+        free(buf);
+    }
+    for (int i = 0; sp[i] && !out[0]; i++) {
+        snprintf(p, sizeof(p), sp[i], title_id);
+        FILE *f = fopen(p, "rb");
+        if (!f) continue;
+        unsigned char *buf = calloc(1, 65536);
+        size_t got = buf ? fread(buf, 1, 65535, f) : 0;
+        fclose(f);
+        if (got > 0) {
+            pkg_info_t tmp = { 0 };
+            char cat[8] = "";
+            read_sfo(buf, got, &tmp, cat, sizeof(cat));
+            if (tmp.name[0]) snprintf(out, n, "%s", tmp.name);
+        }
+        free(buf);
+    }
+#else
+    (void)title_id;
+    (void)n;
+#endif
+}
+
 static void info_json(jb_t *b, const char *path, const pkg_info_t *i)
 {
+    char icon_p[FS_PATH_MAX], gname[128];
+    installed_title_name(i->title_id, gname, sizeof(gname));
     jb_printf(b, "\"path\":");
     jb_str(b, path);
     jb_printf(b, ",\"name\":");
@@ -489,7 +534,10 @@ static void info_json(jb_t *b, const char *path, const pkg_info_t *i)
     jb_str(b, i->content_id);
     jb_printf(b, ",\"version\":");
     jb_str(b, i->version);
-    char icon_p[FS_PATH_MAX];
+    if (gname[0]) {
+        jb_printf(b, ",\"game_name\":");
+        jb_str(b, gname);
+    }
     jb_printf(b, ",\"kind\":\"%s\",\"size\":%lld,\"has_icon\":%s,\"installed\":%s", i->kind, i->size,
               pkg_icon_file(i->title_id, icon_p, sizeof(icon_p)) ? "true" : "false",
               is_title_installed(i->title_id) ? "true" : "false");
