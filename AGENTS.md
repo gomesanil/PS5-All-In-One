@@ -78,14 +78,14 @@ The gate never runs on a PS5. It does not prove that a download is fast on the c
 
 Only rules you can check by reading a diff.
 
-- Everything in the project is in English: code, comments, logs, docs, commits and releases. Text the user reads (page and notifications) is in English and Portuguese, following the console's language.
+- Everything in the project is in English: code, comments, logs, docs, commits and releases. Text the user reads (page and notifications) is in English, Portuguese, Spanish, French, German, Russian and Japanese, the languages of OmniPad, following the console's language, with English for any other.
 - C11, `-Wall -Wextra`, no warnings. `snake_case` for functions and variables, `UPPER_CASE` for macros. Public functions carry their module prefix (`dl_*`, `fs_*`, `web_*`). Everything used by one file only is `static`.
 - One `.h` per module, holding only what other modules call, with a one-line comment per declaration.
 - Code that needs the PS5 goes inside `#ifdef __PROSPERO__`, with a host stub in `#else`, so the file still builds for host tests.
 - Comments only when the why is not obvious. When the console forced a decision, say what was seen and when: `/* ... (PS5, 3 Dec) */`.
 - Logging: `log_line("<module>: ...")`. Log what happened and the values that explain it. Never log full URLs with query strings: they often carry tokens. Log the host and path only.
 - Errors: functions return `0`/`1` (or `-1`/`0`) and log the cause where it happened. A failed download or file job ends in an error state the page shows, never silently.
-- Dashboard (`web/index.html`): one self-contained file, no external requests, no build step. Every visible string in both `I18N.pt` and `I18N.en`. Works in light and dark theme, at phone width, and on the PS5 browser.
+- Dashboard (`web/index.html`): one self-contained file, no external requests, no build step. Every visible string in each language of `I18N` (`tools/check_i18n.py` checks them against `I18N.en`). Works in light and dark theme, at phone width, and on the PS5 browser.
 - Tests: plain C, a `main` that prints `<name>: N checks, M failures` and returns non-zero on failure, added to the `host-test` target. Name `test_<function>_<scenario>_<behaviour>`, with `/* arrange */`, `/* act */`, `/* assert */` comments.
 - Git: Conventional Commits in English (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`), one logical change per commit.
 

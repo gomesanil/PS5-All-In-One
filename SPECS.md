@@ -16,7 +16,7 @@ In scope:
 - Keeping the console awake while a download or a file job runs.
 - Extraction of zip, rar (4 and 5), 7z, tar, tar.gz and tar.xz archives, with a password and in parts. It is always started by the user, never on its own.
 - A page on port 8130, also reachable from a Media tab tile, usable from a phone, a PC or the PS5 browser.
-- Page and notifications in English and Portuguese.
+- Page and notifications in English, Portuguese, Spanish, French, German, Russian and Japanese, following the console's language (English for any other). The page can also be switched by hand.
 
 Out of scope:
 - Torrents, Mega, and signing in to sites. A link that needs the browser's cookies is taken with them, pasted by the user.

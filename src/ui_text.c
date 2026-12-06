@@ -5,9 +5,10 @@ int sceSystemServiceParamGetInt(int param_id, int *value);
 #define SYSTEM_PARAM_LANG 1
 #endif
 
-enum { LANG_EN, LANG_PT, LANG_COUNT };
+enum { LANG_EN, LANG_PT, LANG_ES, LANG_FR, LANG_DE, LANG_RU, LANG_JA, LANG_COUNT };
 
-static const char *const k_codes[LANG_COUNT] = { "en", "pt" };
+/* The same languages as OmniPad */
+static const char *const k_codes[LANG_COUNT] = { "en", "pt", "es", "fr", "de", "ru", "ja" };
 
 static const char *const k_text[LANG_COUNT][UI_COUNT] = {
     [LANG_EN] = {
@@ -38,17 +39,100 @@ static const char *const k_text[LANG_COUNT][UI_COUNT] = {
         [UI_STOPPED] = "PS5 Download Manager parou",
         [UI_CRASH] = "PS5 Download Manager parou por um erro (sinal %d). Log: /data/ps5dm/ps5dm.txt",
     },
+    [LANG_ES] = {
+        [UI_RUNNING] = "PS5 Download Manager %s activo. Ábrelo en la pestaña Multimedia",
+        [UI_RUNNING_IP] = "PS5 Download Manager %s activo. Pestaña Multimedia, o http://%s:%d en el móvil o PC",
+        [UI_DL_STARTED] = "Descargando %s",
+        [UI_DL_DONE] = "Descarga terminada: %s",
+        [UI_DL_FAILED] = "La descarga falló: %s. Mira el motivo en la página",
+        [UI_EXTRACT_DONE] = "Extracción terminada: %s",
+        [UI_EXTRACT_FAILED] = "La extracción falló: %s. Mira el motivo en la página",
+        [UI_PKG_DONE] = "Instalado: %s",
+        [UI_PKG_FAILED] = "La instalación falló: %s. Mira el motivo en la página",
+        [UI_CATCH_ADDED] = "Enlace encontrado: %s. Ya está en las descargas",
+        [UI_STOPPED] = "PS5 Download Manager se detuvo",
+        [UI_CRASH] = "PS5 Download Manager se detuvo por un error (señal %d). Log: /data/ps5dm/ps5dm.txt",
+    },
+    [LANG_FR] = {
+        [UI_RUNNING] = "PS5 Download Manager %s actif. Ouvrez-le dans l'onglet Multimédia",
+        [UI_RUNNING_IP] = "PS5 Download Manager %s actif. Onglet Multimédia, ou http://%s:%d sur le téléphone ou le PC",
+        [UI_DL_STARTED] = "Téléchargement de %s",
+        [UI_DL_DONE] = "Téléchargement terminé : %s",
+        [UI_DL_FAILED] = "Échec du téléchargement : %s. Voir la raison sur la page",
+        [UI_EXTRACT_DONE] = "Extraction terminée : %s",
+        [UI_EXTRACT_FAILED] = "Échec de l'extraction : %s. Voir la raison sur la page",
+        [UI_PKG_DONE] = "Installé : %s",
+        [UI_PKG_FAILED] = "Échec de l'installation : %s. Voir la raison sur la page",
+        [UI_CATCH_ADDED] = "Lien trouvé : %s. Il est dans les téléchargements",
+        [UI_STOPPED] = "PS5 Download Manager s'est arrêté",
+        [UI_CRASH] = "PS5 Download Manager s'est arrêté sur une erreur (signal %d). Log : /data/ps5dm/ps5dm.txt",
+    },
+    [LANG_DE] = {
+        [UI_RUNNING] = "PS5 Download Manager %s läuft. Öffne ihn im Medien-Tab",
+        [UI_RUNNING_IP] = "PS5 Download Manager %s läuft. Medien-Tab oder http://%s:%d am Handy oder PC",
+        [UI_DL_STARTED] = "Lade %s herunter",
+        [UI_DL_DONE] = "Download fertig: %s",
+        [UI_DL_FAILED] = "Download fehlgeschlagen: %s. Den Grund zeigt die Seite",
+        [UI_EXTRACT_DONE] = "Entpacken fertig: %s",
+        [UI_EXTRACT_FAILED] = "Entpacken fehlgeschlagen: %s. Den Grund zeigt die Seite",
+        [UI_PKG_DONE] = "Installiert: %s",
+        [UI_PKG_FAILED] = "Installation fehlgeschlagen: %s. Den Grund zeigt die Seite",
+        [UI_CATCH_ADDED] = "Link gefunden: %s. Er ist bei den Downloads",
+        [UI_STOPPED] = "PS5 Download Manager wurde beendet",
+        [UI_CRASH] = "PS5 Download Manager wurde durch einen Fehler beendet (Signal %d). Log: /data/ps5dm/ps5dm.txt",
+    },
+    [LANG_RU] = {
+        [UI_RUNNING] = "PS5 Download Manager %s запущен. Откройте его на вкладке «Медиа»",
+        [UI_RUNNING_IP] = "PS5 Download Manager %s запущен. Вкладка «Медиа» или http://%s:%d на телефоне или ПК",
+        [UI_DL_STARTED] = "Загрузка: %s",
+        [UI_DL_DONE] = "Загрузка завершена: %s",
+        [UI_DL_FAILED] = "Ошибка загрузки: %s. Причина на странице",
+        [UI_EXTRACT_DONE] = "Распаковка завершена: %s",
+        [UI_EXTRACT_FAILED] = "Ошибка распаковки: %s. Причина на странице",
+        [UI_PKG_DONE] = "Установлено: %s",
+        [UI_PKG_FAILED] = "Ошибка установки: %s. Причина на странице",
+        [UI_CATCH_ADDED] = "Ссылка найдена: %s. Она в загрузках",
+        [UI_STOPPED] = "PS5 Download Manager остановлен",
+        [UI_CRASH] = "PS5 Download Manager остановлен из-за ошибки (сигнал %d). Журнал: /data/ps5dm/ps5dm.txt",
+    },
+    [LANG_JA] = {
+        [UI_RUNNING] = "PS5 Download Manager %s 実行中。メディアタブから開いてください",
+        [UI_RUNNING_IP] = "PS5 Download Manager %s 実行中。メディアタブ、またはスマホやPCで http://%s:%d",
+        [UI_DL_STARTED] = "ダウンロード中: %s",
+        [UI_DL_DONE] = "ダウンロード完了: %s",
+        [UI_DL_FAILED] = "ダウンロード失敗: %s。理由はページで確認してください",
+        [UI_EXTRACT_DONE] = "展開完了: %s",
+        [UI_EXTRACT_FAILED] = "展開失敗: %s。理由はページで確認してください",
+        [UI_PKG_DONE] = "インストール完了: %s",
+        [UI_PKG_FAILED] = "インストール失敗: %s。理由はページで確認してください",
+        [UI_CATCH_ADDED] = "リンクを見つけました: %s。ダウンロードに追加済みです",
+        [UI_STOPPED] = "PS5 Download Manager を停止しました",
+        [UI_CRASH] = "PS5 Download Manager はエラーで停止しました (シグナル %d)。ログ: /data/ps5dm/ps5dm.txt",
+    },
 };
+
+#ifdef __PROSPERO__
+/* The console's language codes, as OmniPad reads them */
+static int lang_of_system(int system_lang)
+{
+    switch (system_lang) {
+    case 0: return LANG_JA;
+    case 2: case 22: return LANG_FR;  /* France, Canada */
+    case 3: case 20: return LANG_ES;  /* Spain, Latin America */
+    case 4: return LANG_DE;
+    case 7: case 17: return LANG_PT;  /* Portugal, Brazil */
+    case 8: return LANG_RU;
+    default: return LANG_EN;
+    }
+}
+#endif
 
 static int console_lang(void)
 {
     static int lang = -1;
 #ifdef __PROSPERO__
     int system_lang;
-    /* Portugal (7) and Brazil (17) */
-    if (lang < 0)
-        lang = sceSystemServiceParamGetInt(SYSTEM_PARAM_LANG, &system_lang) == 0 && (system_lang == 7 || system_lang == 17)
-                   ? LANG_PT : LANG_EN;
+    if (lang < 0) lang = sceSystemServiceParamGetInt(SYSTEM_PARAM_LANG, &system_lang) == 0 ? lang_of_system(system_lang) : LANG_EN;
 #else
     if (lang < 0) lang = LANG_EN;
 #endif

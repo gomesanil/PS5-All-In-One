@@ -45,7 +45,7 @@ Files:
 - Browse, create folders, rename, copy, move and delete on `/data`, USB drives (`/mnt/usb0` to `/mnt/usb7`), `/mnt/ext0` and `/mnt/ext1`.
 - Deleting always asks first. The PS5 has no recycle bin.
 
-The page is in English and Portuguese.
+The page and notifications are in English, Portuguese, Spanish, French, German, Russian and Japanese. They follow the console's language, and the page has a selector at the top.
 
 ## Which links work
 

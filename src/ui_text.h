@@ -1,7 +1,8 @@
 #ifndef UI_TEXT_H
 #define UI_TEXT_H
 
-/* The PS5 notifications, in the console's language: Portuguese or English. */
+/* The PS5 notifications, in the console's language: English, Portuguese, Spanish, French, German, Russian or
+ * Japanese, else English. */
 
 typedef enum {
     UI_RUNNING,      /* %s version */
@@ -22,7 +23,7 @@ typedef enum {
 /* The text of msg in the console's language. */
 const char *ui_text(ui_msg_t msg);
 
-/* "pt" or "en", for the page. */
+/* "en", "pt", "es", "fr", "de", "ru" or "ja", for the page. */
 const char *ui_lang_code(void);
 
 #endif /* UI_TEXT_H */
