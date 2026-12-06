@@ -7,8 +7,10 @@ XZ   := $(TP)/xz-5.8.4/src
 Z    := $(TP)/zlib-1.3.2
 ZSTD := $(TP)/zstd-1.5.7/lib
 MBED := $(TP)/mbedtls-3.6.8
+SMB2 := $(TP)/libsmb2-libsmb2-7.0.0
 
 DEPS_INC := -Isrc/deps -I$(LA) -I$(XZ)/liblzma/api -I$(Z) -I$(ZSTD) -I$(MBED)/include \
+            -I$(SMB2)/include -I$(SMB2)/include/smb2 \
             -DMBEDTLS_CONFIG_FILE='"psdm_mbedtls.h"'
 
 LA_C := $(addprefix $(LA)/archive_, acl.c check_magic.c crc32.c cryptor.c random.c hmac.c entry.c entry_sparse.c \
@@ -27,8 +29,18 @@ XZ_C := $(addprefix $(XZ_L)/common/, common.c filter_common.c filter_decoder.c e
 Z_C  := $(addprefix $(Z)/, adler32.c crc32.c inffast.c inflate.c inftrees.c zutil.c)
 ZSTD_C := $(wildcard $(ZSTD)/common/*.c $(ZSTD)/decompress/*.c)
 MBED_C := $(addprefix $(MBED)/library/, aes.c aesni.c constant_time.c md.c pkcs5.c platform.c platform_util.c sha1.c sha256.c version.c)
+SMB2_C := $(addprefix $(SMB2)/lib/, aes.c aes_reference.c aes128ccm.c alloc.c asn1-ber.c compat.c errors.c hmac.c \
+          hmac-md5.c init.c libsmb2.c md4c.c md5.c ntlmssp.c pdu.c quic.c smbdirect.c sha1.c sha224-256.c \
+          sha384-512.c smb2-cmd-cancel.c smb2-cmd-close.c smb2-cmd-create.c smb2-cmd-echo.c smb2-cmd-error.c \
+          smb2-cmd-flush.c smb2-cmd-ioctl.c smb2-cmd-lock.c smb2-cmd-logoff.c smb2-cmd-negotiate.c \
+          smb2-cmd-notify-change.c smb2-cmd-oplock-break.c smb2-cmd-query-directory.c smb2-cmd-query-info.c \
+          smb2-cmd-read.c smb2-cmd-session-setup.c smb2-cmd-set-info.c smb2-cmd-tree-connect.c \
+          smb2-cmd-tree-disconnect.c smb2-cmd-write.c smb2-data-file-info.c smb2-data-filesystem-info.c \
+          smb2-data-security-descriptor.c smb2-data-reparse-point.c smb2-share-enum.c smb3-seal.c smb2-signing.c \
+          socket.c spnego-wrapper.c sync.c timestamps.c unicode.c usha.c)
 
-DEPS_C := $(LA_C) $(XZ_C) $(Z_C) $(ZSTD_C) $(MBED_C)
+DEPS_C := $(LA_C) $(XZ_C) $(Z_C) $(ZSTD_C) $(MBED_C) $(SMB2_C)
+SMB2_O := $(patsubst $(TP)/%.c,$(DEPS_BUILD)/%.o,$(SMB2_C))
 DEPS_O := $(patsubst $(TP)/%.c,$(DEPS_BUILD)/%.o,$(DEPS_C))
 
 # Third-party code: its warnings are not ours to fix
@@ -36,5 +48,5 @@ $(DEPS_BUILD)/%.o: $(TP)/%.c src/deps/config.h src/deps/psdm_mbedtls.h deps.mk
 	@mkdir -p $(dir $@)
 	@$(DEPS_CC) -O2 -w $(DEPS_FLAGS) -DHAVE_CONFIG_H -DLIBARCHIVE_STATIC -DLZMA_API_STATIC -DZSTD_DISABLE_ASM=1 $(DEPS_INC) \
 	    -I$(XZ)/common -I$(XZ_L)/common -I$(XZ_L)/check -I$(XZ_L)/lz -I$(XZ_L)/lzma -I$(XZ_L)/rangecoder -I$(XZ_L)/delta \
-	    -I$(XZ_L)/simple -I$(MBED)/library -c -o $@ $<
+	    -I$(XZ_L)/simple -I$(MBED)/library -I$(SMB2)/lib -c -o $@ $<
 

@@ -31,3 +31,4 @@ Fetched by `tools/get-deps.sh` with fixed versions and checksums, and linked int
 | [zlib](https://github.com/madler/zlib) | 1.3.2 | zlib |
 | [liblzma (XZ Utils)](https://github.com/tukaani-project/xz) | 5.8.4 | 0BSD |
 | [zstd](https://github.com/facebook/zstd) | 1.5.7 | BSD 3-clause |
+| [libsmb2](https://github.com/sahlberg/libsmb2) | 7.0.0 | LGPL-2.1-or-later |

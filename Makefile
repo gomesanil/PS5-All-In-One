@@ -7,7 +7,7 @@ GEN := $(BUILD)/gen
 CC_HOST := clang
 HFLAGS := -std=c11 -Wall -Wextra -Werror -Wframe-larger-than=8192 -O1 -g -Isrc -I$(GEN) -D_DEFAULT_SOURCE
 
-CORE := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/history.c src/exhistory.c src/settings.c src/resolve.c src/torbox.c src/dl.c
+CORE := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/smb.c src/fs.c src/history.c src/exhistory.c src/settings.c src/resolve.c src/torbox.c src/dl.c
 
 .PHONY: all ps5 test clean
 
@@ -32,24 +32,26 @@ test: $(DEPS_O)
 	./$(BUILD)/test_parse
 	$(CC_HOST) $(HFLAGS) src/http.c src/log.c src/resolve.c tests/test_resolve.c -lpthread -o $(BUILD)/test_resolve
 	./$(BUILD)/test_resolve
-	$(CC_HOST) $(HFLAGS) src/util.c src/log.c src/json.c src/fs.c tests/test_fs.c -lpthread -o $(BUILD)/test_fs
+	$(CC_HOST) $(HFLAGS) $(DEPS_INC) src/util.c src/log.c src/json.c src/smb.c src/fs.c src/settings.c $(SMB2_O) tests/test_fs.c -lpthread -o $(BUILD)/test_fs
 	./$(BUILD)/test_fs > $(BUILD)/test_fs.out || (cat $(BUILD)/test_fs.out; false)
 	grep checks $(BUILD)/test_fs.out
-	$(CC_HOST) $(HFLAGS) $(CORE) tests/test_dl_local.c -lpthread -o $(BUILD)/test_dl_local
+	$(CC_HOST) $(HFLAGS) $(DEPS_INC) $(CORE) $(SMB2_O) tests/test_dl_local.c -lpthread -o $(BUILD)/test_dl_local
 	./$(BUILD)/test_dl_local > $(BUILD)/test_dl_local.out || (grep -E "FAIL|checks" $(BUILD)/test_dl_local.out; false)
 	grep checks $(BUILD)/test_dl_local.out
 	$(CC_HOST) $(HFLAGS) $(HDEPS) $(CORE) $(ARC) src/pkg.c src/catch.c src/web.c src/launcher.c src/main.c $(DEPS_O) -lpthread -o $(BUILD)/ps5dm_host
-	$(CC_HOST) $(HFLAGS) $(HDEPS) src/util.c src/log.c src/json.c src/ui_text.c src/fs.c src/exhistory.c $(ARC) tests/test_extract.c $(DEPS_O) -lpthread -o $(BUILD)/test_extract
+	$(CC_HOST) $(HFLAGS) $(HDEPS) src/util.c src/log.c src/json.c src/ui_text.c src/smb.c src/fs.c src/settings.c src/exhistory.c $(ARC) tests/test_extract.c $(DEPS_O) -lpthread -o $(BUILD)/test_extract
 	./$(BUILD)/test_extract tests/archives > $(BUILD)/test_extract.out || (grep -E "FAIL|checks" $(BUILD)/test_extract.out; false)
 	grep checks $(BUILD)/test_extract.out
-	$(CC_HOST) $(HFLAGS) src/util.c src/log.c src/json.c src/fs.c src/settings.c tests/test_settings.c -lpthread -o $(BUILD)/test_settings
+	$(CC_HOST) $(HFLAGS) $(DEPS_INC) src/util.c src/log.c src/json.c src/smb.c src/fs.c src/settings.c $(SMB2_O) tests/test_settings.c -lpthread -o $(BUILD)/test_settings
 	./$(BUILD)/test_settings
-	$(CC_HOST) $(HFLAGS) $(CORE) src/pkg.c tests/test_pkg.c -lpthread -o $(BUILD)/test_pkg
+	$(CC_HOST) $(HFLAGS) $(DEPS_INC) $(CORE) src/pkg.c $(SMB2_O) tests/test_pkg.c -lpthread -o $(BUILD)/test_pkg
 	./$(BUILD)/test_pkg
-	$(CC_HOST) $(HFLAGS) $(CORE) src/catch.c tests/test_catch.c -lpthread -o $(BUILD)/test_catch
+	$(CC_HOST) $(HFLAGS) $(DEPS_INC) $(CORE) src/catch.c $(SMB2_O) tests/test_catch.c -lpthread -o $(BUILD)/test_catch
 	./$(BUILD)/test_catch
-	$(CC_HOST) $(HFLAGS) $(CORE) tests/test_torbox.c -lpthread -o $(BUILD)/test_torbox
+	$(CC_HOST) $(HFLAGS) $(DEPS_INC) $(CORE) $(SMB2_O) tests/test_torbox.c -lpthread -o $(BUILD)/test_torbox
 	./$(BUILD)/test_torbox
+	$(CC_HOST) $(HFLAGS) $(DEPS_INC) src/util.c src/log.c src/json.c src/smb.c src/fs.c src/settings.c $(SMB2_O) tests/test_smb.c -lpthread -o $(BUILD)/test_smb
+	./$(BUILD)/test_smb
 	$(CC_HOST) $(HFLAGS) src/util.c src/log.c src/json.c src/history.c tests/test_history.c -lpthread -o $(BUILD)/test_history
 	./$(BUILD)/test_history
 	$(CC_HOST) $(HFLAGS) src/util.c src/log.c src/json.c src/exhistory.c tests/test_exhistory.c -lpthread -o $(BUILD)/test_exhistory

@@ -109,4 +109,21 @@
 #define SIZEOF_WCHAR_T 4
 #define VERSION "3.8.11"
 
+/* libsmb2 */
+#include <stddef.h>
+#ifndef _U_
+#define _U_ __attribute__((unused))
+#endif
+#define HAVE_SOCKADDR_STORAGE 1
+#define HAVE_SYS_SOCKET_H 1
+#define HAVE_SYS_UIO_H 1
+#define HAVE_NETDB_H 1
+#define HAVE_ARPA_INET_H 1
+#define HAVE_NETINET_IN_H 1
+#define HAVE_NETINET_TCP_H 1
+#define HAVE_POLL_H 1
+#define HAVE_SYS_IOCTL_H 1
+#define HAVE_DEV_URANDOM 1
+#define HAVE_LINGER 1
+
 #endif /* PSDM_DEPS_CONFIG_H */

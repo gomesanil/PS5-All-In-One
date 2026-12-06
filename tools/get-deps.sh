@@ -20,6 +20,7 @@ get https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-
 get https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
 get https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.gz 0014c7886930454fe8bd4228665b51af55eeae560ea135c9c4cd33f55b2591d9
 get https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+get https://github.com/sahlberg/libsmb2/archive/refs/tags/libsmb2-7.0.0.tar.gz 494c238c7b067781d5ceaa89bb588add88d3e6ad3733fb1f65d296ac23fc5590
 
 python3 ../tools/patch_libarchive.py
 echo "third_party is ready"
