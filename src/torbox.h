@@ -5,7 +5,7 @@
 
 #include <stddef.h>
 
-#define TB_MAX_FILES 100
+#define TB_MAX_FILES 256
 
 /* A file of a torrent in TorBox */
 typedef struct {
