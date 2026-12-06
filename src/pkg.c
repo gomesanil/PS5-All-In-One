@@ -5,6 +5,7 @@
 #include "util.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #ifdef __PROSPERO__
 #include <dlfcn.h>
@@ -20,9 +22,9 @@
 #endif
 
 #define MAX_JOBS       60
-#define MAX_FOUND      200
-#define SCAN_DEPTH     4
-#define SCAN_ENTRIES   30000
+#define MAX_FOUND      500
+#define SCAN_DEPTH     6
+#define SCAN_ENTRIES   60000
 #define JOBS_MAX_BYTES (512 * 1024)
 #define PARAM_MAX      (256 * 1024)
 #define POLL_MS        3000
@@ -46,6 +48,7 @@ typedef struct {
     char error[192];
     int silent;                  /* polls in a row without an answer */
     long long playable;          /* since when, 0 for not yet */
+    int delete_after;            /* delete the PKG file only after P_DONE */
 } job_t;
 
 typedef struct {
@@ -65,7 +68,7 @@ static int g_n;
 static found_t g_found[MAX_FOUND];
 static int g_nfound;
 static volatile int g_scanning, g_scanned, g_running;
-static char g_file[FS_PATH_MAX + 32], g_dir[FS_PATH_MAX];
+static char g_file[FS_PATH_MAX + 32], g_dir[FS_PATH_MAX], g_scan_dir[FS_PATH_MAX];
 static pthread_t g_thread, g_scan_thread;
 static int g_has_scan;
 
@@ -408,7 +411,8 @@ static void jobs_json(jb_t *b, int newest_first)
         const job_t *j = &g_jobs[newest_first ? g_n - 1 - i : i];
         jb_printf(b, "%s{\"id\":%d,\"state\":\"%s\",", i ? "," : "", j->id, k_state[j->state]);
         info_json(b, j->path, &j->info);
-        jb_printf(b, ",\"time\":%lld,\"got\":%lld,\"total\":%lld,\"code\":%lld,\"error\":", j->time, j->got, j->total, (long long)j->code);
+        jb_printf(b, ",\"time\":%lld,\"got\":%lld,\"total\":%lld,\"code\":%lld,\"delete_after\":%d,\"error\":",
+                  j->time, j->got, j->total, (long long)j->code, j->delete_after);
         jb_str(b, j->error);
         jb_printf(b, "}");
     }
@@ -454,6 +458,7 @@ static void load_locked(void)
             j->got = json_num(item, "got", 0);
             j->total = json_num(item, "total", 0);
             j->code = (unsigned)json_num(item, "code", 0);
+            j->delete_after = json_bool(item, "delete_after", 0);
             json_str(item, "error", j->error, sizeof(j->error));
             json_str(item, "state", v, sizeof(v));
             for (int k = 0; k < P_COUNT; k++)
@@ -552,6 +557,7 @@ static void follow(const job_t *copy)
     }
     pthread_mutex_lock(&g_lock);
     job_t *j = find_locked(copy->id);
+    char del_path[FS_PATH_MAX] = "";
     if (!j || j->state != P_INSTALLING) {
         pthread_mutex_unlock(&g_lock);
         return;
@@ -566,10 +572,22 @@ static void follow(const job_t *copy)
         int played = !strcmp(p.status, "playable") && p.total > 0 && p.got >= p.total;
         if (!played) j->playable = 0;
         else if (!j->playable) j->playable = now_ms();
-        if (p.error || !strcmp(p.status, "error")) finish_locked(j, P_FAILED, why(p.error), p.error);
-        else if (!strcmp(p.status, "completed") || (j->playable && now_ms() - j->playable >= PLAYABLE_MS)) finish_locked(j, P_DONE, "", 0);
+        if (p.error || !strcmp(p.status, "error")) {
+            finish_locked(j, P_FAILED, why(p.error), p.error);
+        } else if (!strcmp(p.status, "completed") || (j->playable && now_ms() - j->playable >= PLAYABLE_MS)) {
+            if (j->delete_after) snprintf(del_path, sizeof(del_path), "%s", j->path);
+            finish_locked(j, P_DONE, "", 0);
+        }
     }
     pthread_mutex_unlock(&g_lock);
+    if (del_path[0]) {
+        if (unlink(del_path) == 0) {
+            fs_tell_changed(del_path, NULL);
+            log_line("pkg: deleted %s after install", del_path);
+        } else {
+            log_line("pkg: could not delete %s (%s)", del_path, strerror(errno));
+        }
+    }
 }
 
 static void *worker(void *arg)
@@ -635,7 +653,7 @@ int pkg_check(const char *path, jb_t *b, char *err, size_t errn)
     return 1;
 }
 
-int pkg_install(const char *path, char *err, size_t errn)
+int pkg_install_opts(const char *path, int delete_after, char *err, size_t errn)
 {
     char real[FS_PATH_MAX];
     pkg_info_t info;
@@ -669,6 +687,7 @@ int pkg_install(const char *path, char *err, size_t errn)
         snprintf(j->path, sizeof(j->path), "%s", real);
         j->info = info;
         j->time = (long long)time(NULL);
+        j->delete_after = delete_after ? 1 : 0;
         log_line("pkg: queued %s (%s, %s, %lld bytes)", file_name(j), info.kind, info.content_id, info.size);
         save_locked();
     } else {
@@ -676,6 +695,11 @@ int pkg_install(const char *path, char *err, size_t errn)
     }
     pthread_mutex_unlock(&g_lock);
     return ok;
+}
+
+int pkg_install(const char *path, char *err, size_t errn)
+{
+    return pkg_install_opts(path, 0, err, errn);
 }
 
 int pkg_remove(int id)
@@ -796,30 +820,47 @@ static void scan_dir(const char *dir, int depth, int *left)
 static void *scan_main(void *arg)
 {
     jb_t b;
-    char root[FS_PATH_MAX];
+    char root[FS_PATH_MAX], only[FS_PATH_MAX];
     const char *p, *item;
     int left = SCAN_ENTRIES;
     long long start = now_ms();
     (void)arg;
-    jb_init(&b);
-    fs_roots_json(&b);
-    for (p = b.failed ? NULL : json_get(b.buf, "roots"); p && (p = json_next(p, &item)) != NULL;)
-        if (json_str(item, "path", root, sizeof(root))) scan_dir(root, 1, &left);
-    jb_free(&b);
+    pthread_mutex_lock(&g_lock);
+    snprintf(only, sizeof(only), "%s", g_scan_dir);
+    pthread_mutex_unlock(&g_lock);
+    if (only[0]) {
+        scan_dir(only, 1, &left);
+    } else {
+        jb_init(&b);
+        fs_roots_json(&b);
+        for (p = b.failed ? NULL : json_get(b.buf, "roots"); p && (p = json_next(p, &item)) != NULL;)
+            if (json_str(item, "path", root, sizeof(root))) scan_dir(root, 1, &left);
+        jb_free(&b);
+    }
     log_line("pkg: %d package(s) found in %lld ms, %d entries looked at", g_nfound, now_ms() - start, SCAN_ENTRIES - left);
     g_scanned = 1;
     g_scanning = 0;
     return NULL;
 }
 
-void pkg_scan(void)
+void pkg_scan_dir(const char *path)
 {
+    char real[FS_PATH_MAX] = "";
+    struct stat st;
     if (g_scanning) return;
+    if (path && path[0] && (!fs_resolve(path, real, sizeof(real)) || stat(real, &st) != 0 || !S_ISDIR(st.st_mode)))
+        return;
     if (g_has_scan) pthread_join(g_scan_thread, NULL);
     g_scanning = 1;
     pthread_mutex_lock(&g_lock);
     g_nfound = 0;
+    snprintf(g_scan_dir, sizeof(g_scan_dir), "%s", real);
     pthread_mutex_unlock(&g_lock);
     g_has_scan = thread_start(&g_scan_thread, scan_main, NULL, "pkg scan");
     if (!g_has_scan) g_scanning = 0;
+}
+
+void pkg_scan(void)
+{
+    pkg_scan_dir(NULL);
 }

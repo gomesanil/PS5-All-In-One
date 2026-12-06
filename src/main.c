@@ -1,6 +1,7 @@
 #include "catch.h"
 #include "dl.h"
 #include "exhistory.h"
+#include "extract.h"
 #include "fs.h"
 #include "history.h"
 #include "http.h"
@@ -20,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -195,6 +197,19 @@ static int open_page(int id)
     return ok;
 }
 
+static void on_dl_done(const char *path, const char *dir)
+{
+    const char *dot = strrchr(path, '.');
+    char err[192] = "";
+    if (!dot) return;
+    if (strcasecmp(dot, ".zip") && strcasecmp(dot, ".rar") && strcasecmp(dot, ".7z") &&
+        strcasecmp(dot, ".tar") && strcasecmp(dot, ".tgz") && strcasecmp(dot, ".txz") &&
+        strcasecmp(dot, ".gz") && strcasecmp(dot, ".xz"))
+        return;
+    if (!extract_start(path, dir, "", 1, 0, err, sizeof(err)))
+        log_line("main: auto-extract skipped for %s: %s", path, err);
+}
+
 int main(void)
 {
     signal(SIGINT, on_signal);
@@ -233,6 +248,7 @@ int main(void)
     history_init(STATE_DIR);
     exhist_init(STATE_DIR);
     dl_set_page_opener(open_page);
+    dl_set_done_hook(on_dl_done);
     if (!dl_init(STATE_DIR)) log_line("main: the download queue did not start");
     if (!pkg_init(STATE_DIR)) log_line("main: the package installer did not start");
     if (!tb_init(STATE_DIR)) log_line("main: TorBox did not start");

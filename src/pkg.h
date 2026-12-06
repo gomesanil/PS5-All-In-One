@@ -29,8 +29,14 @@ int pkg_check(const char *path, jb_t *b, char *err, size_t errn);
 /* Queues a package for the PS5's own installer. Returns 0 with err set. */
 int pkg_install(const char *path, char *err, size_t errn);
 
+/* Same as pkg_install, optionally deleting the PKG file once the PS5 confirms completion. */
+int pkg_install_opts(const char *path, int delete_after, char *err, size_t errn);
+
 /* Looks for packages on the drives, in the background. */
 void pkg_scan(void);
+
+/* Looks for packages in folder path (or all drives when NULL/empty), in the background. */
+void pkg_scan_dir(const char *path);
 
 /* Drops a record that is not being installed; the file stays. Returns 1 if it did. */
 int pkg_remove(int id);
