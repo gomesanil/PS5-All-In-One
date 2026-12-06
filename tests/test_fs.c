@@ -149,6 +149,24 @@ static void test_fs_delete_busy_and_root_refused_else_removed(void)
     check(deleted && !strcmp(state, "done") && !there("dst"), "folder deleted with what is inside");
 }
 
+static void test_fs_queue_runs_multiple_jobs_serially(void)
+{
+    /* arrange */
+    char err[192], state[16];
+    mkdir(at("qsrc"), 0777);
+    mkdir(at("qdst"), 0777);
+    put("qsrc/a.txt", "alpha");
+    put("qsrc/b.txt", "beta");
+    const char *pa[] = { at("qsrc/a.txt") }, *pb[] = { at("qsrc/b.txt") };
+    /* act */
+    int q1 = fs_paste(0, pa, 1, at("qdst"), err, sizeof(err));
+    int q2 = fs_paste(0, pb, 1, at("qdst"), err, sizeof(err));
+    wait_job(state, sizeof(state));
+    /* assert */
+    check(q1 && q2 && !strcmp(state, "done") && there("qdst/a.txt") && there("qdst/b.txt"),
+          "queued copy jobs execute serially and complete");
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/ps5dm_fs_XXXXXX", tmpl2[] = "/tmp/ps5dm_out_XXXXXX";
@@ -162,6 +180,7 @@ int main(void)
     test_fs_mkdir_rename_create_and_rename();
     test_fs_paste_copy_and_move_keep_content();
     test_fs_delete_busy_and_root_refused_else_removed();
+    test_fs_queue_runs_multiple_jobs_serially();
     fs_stop();
 
     char cmd[600];

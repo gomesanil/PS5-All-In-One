@@ -166,6 +166,52 @@ static void test_extract_cancel_leaves_nothing(const char *dir, const char *tmp)
     }
 }
 
+static void test_extract_list_and_selective_extract(const char *dir, const char *tmp)
+{
+    /* arrange */
+    char path[700], out[700], cmd[2000], err[200] = "", code[32] = "";
+    jb_t b;
+    snprintf(path, sizeof(path), "%s/r5.rar", dir);
+    snprintf(out, sizeof(out), "%s/sel", tmp);
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir -p '%s'", out, out);
+    run(cmd);
+
+    /* act */
+    jb_init(&b);
+    int listed = extract_list(path, "", &b, code, sizeof(code), err, sizeof(err));
+    const char *first_sep = listed ? strstr(b.buf, "\"name\":\"") : NULL;
+    char picked[256] = "";
+    if (first_sep) {
+        first_sep += 8;
+        const char *q = strchr(first_sep, '"');
+        if (q && (size_t)(q - first_sep) < sizeof(picked)) {
+            memcpy(picked, first_sep, (size_t)(q - first_sep));
+            picked[q - first_sep] = 0;
+        }
+    }
+    const char *only[1] = { picked };
+    int started = picked[0] && extract_start_only(path, out, "", 0, 0, only, 1, err, sizeof(err));
+    char state[16] = "";
+    for (int i = 0; started && i < 2000; i++) {
+        jb_t jb;
+        jb_init(&jb);
+        jb_printf(&jb, "{");
+        fs_job_json(&jb);
+        jb_printf(&jb, "}");
+        json_str(json_get(jb.buf, "job"), "state", state, sizeof(state));
+        jb_free(&jb);
+        if (strcmp(state, "running")) break;
+        sleep_ms(10);
+    }
+    char target[1024];
+    snprintf(target, sizeof(target), "%s/%s", out, picked);
+
+    /* assert */
+    check(listed && picked[0] && strstr(b.buf, "\"entries\":[") != NULL, "extract_list returns archive entries");
+    check(started && !strcmp(state, "done") && access(target, F_OK) == 0, "selective extract extracts chosen entry");
+    jb_free(&b);
+}
+
 int main(int argc, char **argv)
 {
     char tmp[] = "/tmp/ps5dm_ex_XXXXXX", dir[600];
@@ -176,6 +222,7 @@ int main(int argc, char **argv)
     test_extract_without_subfolder_fills_the_folder(dir, tmp);
     test_extract_delete_after_only_when_complete(dir, tmp);
     test_extract_cancel_leaves_nothing(dir, tmp);
+    test_extract_list_and_selective_extract(dir, tmp);
     fs_stop();
     printf("test_extract: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures != 0;

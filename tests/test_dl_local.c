@@ -662,6 +662,77 @@ static void test_dl_headers_go_to_own_host_only(void)
     check(!dl_add(url, g_dl_dir, "", 4, 0, &o, err, sizeof(err)), "headers: more than one line is refused");
 }
 
+static char g_hook_path[512];
+static char g_hook_dir[512];
+static void test_done_hook(const char *path, const char *dir)
+{
+    snprintf(g_hook_path, sizeof(g_hook_path), "%s", path);
+    snprintf(g_hook_dir, sizeof(g_hook_dir), "%s", dir);
+}
+
+static void test_dl_move_concurrent_and_done_hook(void)
+{
+    /* arrange */
+    char u1[128], u2[128], err[192];
+    server(1, 0, 0, 0);
+    settings_set_concurrent(1);
+    settings_set_limit(100 * 1024);
+    snprintf(u1, sizeof(u1), "http://127.0.0.1:%d/files/q1.bin", g_port);
+    snprintf(u2, sizeof(u2), "http://127.0.0.1:%d/files/q2.bin", g_port);
+    int blocker = dl_add(u1, g_dl_dir, "blocker.bin", 2, 0, NULL, err, sizeof(err));
+    int q1 = dl_add(u1, g_dl_dir, "q1.bin", 2, 0, NULL, err, sizeof(err));
+    int q2 = dl_add(u2, g_dl_dir, "q2.bin", 2, 0, NULL, err, sizeof(err));
+    int mv = dl_move(q2, "top");
+    jb_t qb;
+    jb_init(&qb);
+    jb_printf(&qb, "{");
+    dl_state_json(&qb);
+    jb_printf(&qb, "}");
+    char needle1[32], needle2[32];
+    snprintf(needle1, sizeof(needle1), "\"id\":%d,", q1);
+    snprintf(needle2, sizeof(needle2), "\"id\":%d,", q2);
+    const char *p_q1 = strstr(qb.buf, needle1), *p_q2 = strstr(qb.buf, needle2);
+    check(mv && p_q1 && p_q2 && p_q2 < p_q1, "dl_move top places queued download before earlier queued one");
+    jb_free(&qb);
+    dl_remove(q1);
+    dl_remove(q2);
+    dl_remove(blocker);
+    remove_file("blocker.bin");
+    remove_file("game.bin");
+    remove_file("q1.bin");
+    remove_file("q2.bin");
+    settings_set_limit(0);
+
+    settings_set_concurrent(2);
+    snprintf(u1, sizeof(u1), "http://127.0.0.1:%d/files/c1.bin", g_port);
+    snprintf(u2, sizeof(u2), "http://127.0.0.1:%d/files/c2.bin", g_port);
+
+    int a = dl_add(u1, g_dl_dir, "", 4, 0, NULL, err, sizeof(err));
+    int b = dl_add(u2, g_dl_dir, "", 4, 0, NULL, err, sizeof(err));
+    view_t va = wait_for(a, 0);
+    view_t vb = wait_for(b, 0);
+
+    check(!strcmp(va.state, "done") && !strcmp(vb.state, "done") && !dl_is_active(),
+          "concurrent=2 finishes both downloads");
+    dl_remove(a);
+    dl_remove(b);
+    remove_file("game.bin");
+    remove_file("game (1).bin");
+
+    g_hook_path[0] = 0;
+    dl_set_done_hook(test_done_hook);
+    snprintf(u1, sizeof(u1), "http://127.0.0.1:%d/files/arc.zip", g_port);
+    int h = dl_add_opts(u1, g_dl_dir, "", 4, 0, 1, NULL, err, sizeof(err));
+    view_t vh = wait_for(h, 0);
+    for (int k = 0; k < 50 && !g_hook_path[0]; k++) sleep_ms(10);
+    check(!strcmp(vh.state, "done") && strstr(g_hook_path, "game.bin") && !strcmp(g_hook_dir, g_dl_dir),
+          "auto_extract invokes done hook when finished");
+    dl_set_done_hook(NULL);
+    dl_remove(h);
+    remove_file("game.bin");
+    settings_set_concurrent(1);
+}
+
 static void test_dl_add_outside_roots_refused(void)
 {
     /* arrange */
@@ -708,6 +779,7 @@ int main(void)
     test_dl_page_link_just_given_is_opened_once();
     test_dl_speed_limit_holds_and_comes_off();
     test_dl_headers_go_to_own_host_only();
+    test_dl_move_concurrent_and_done_hook();
     test_dl_add_outside_roots_refused();
     dl_stop();
 

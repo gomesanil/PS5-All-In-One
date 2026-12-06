@@ -50,6 +50,12 @@ test: $(DEPS_O)
 	./$(BUILD)/test_catch
 	$(CC_HOST) $(HFLAGS) $(CORE) tests/test_torbox.c -lpthread -o $(BUILD)/test_torbox
 	./$(BUILD)/test_torbox
+	$(CC_HOST) $(HFLAGS) src/util.c src/log.c src/json.c src/history.c tests/test_history.c -lpthread -o $(BUILD)/test_history
+	./$(BUILD)/test_history
+	$(CC_HOST) $(HFLAGS) src/util.c src/log.c src/json.c src/exhistory.c tests/test_exhistory.c -lpthread -o $(BUILD)/test_exhistory
+	./$(BUILD)/test_exhistory
+	$(CC_HOST) $(HFLAGS) $(HDEPS) $(CORE) $(ARC) src/pkg.c src/catch.c src/web.c tests/test_web.c $(DEPS_O) -lpthread -o $(BUILD)/test_web
+	./$(BUILD)/test_web
 	@if command -v node > /dev/null; then node tests/test_curl.js; else echo 'test_curl: skipped, no node here'; fi
 	python3 tools/check_i18n.py
 

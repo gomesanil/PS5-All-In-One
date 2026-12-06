@@ -78,9 +78,11 @@ What the step 0 spike found on the console (13.60, 1 Dec):
 | Link | File |
 |---|---|
 | `pixeldrain.com/u/<id>` | `pixeldrain.com/api/file/<id>?download` |
-| `drive.google.com/file/d/<id>`, `open?id=`, `uc?id=` | `drive.usercontent.google.com/download?id=<id>&export=download&confirm=t` |
+| `drive.google.com/file/d/<id>`, `open?id=`, `uc?id=`, `drive.usercontent.google.com/download` | rewritten to `drive.usercontent.google.com/download?id=<id>&export=download&confirm=t`, and if Drive serves an HTML confirmation page, extracts its `download-form` (`uuid`) link |
 | `dropbox.com/s/`, `/scl/`, `/sh/` | the same link with `dl=1` |
 | `github.com/<o>/<r>/blob/...` | the same link with `/raw/` |
+| `gitlab.com/.../-/blob/...` | the same link with `/-/raw/` |
+| `huggingface.co/.../blob/...` | the same link with `/resolve/` |
 | `mediafire.com/file/...` | the link of the download button, read from the page; only a `*.mediafire.com` link is taken |
 
 Only the site the user pasted is asked. Google sends its files from another of its own hosts. When nothing is found, the download goes on with the pasted link, and the page check explains what is wrong. Buzzheavier is left out: it refuses the payload (2 Dec).
@@ -180,19 +182,21 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 |---|---|
 | `GET /` | The page |
 | `GET /ping` | `ps5dm-ok`, with `Access-Control-Allow-Origin: *` |
-| `GET /api/state` | Version, console language, uptime, downloads (id, name, folder, size, done, speed, connections, state, error), settings (with `torbox`: whether a key is saved), running file job, `catch`: null or `{state, download, left, error, host, files}`, and `torbox`: the magnet links waiting (`id`, `name`, `state` `adding`, `waiting`, `choose` or `failed`, `progress`, `size`, `error`, and `files` while it asks) |
-| `POST /api/downloads` | `{url, dir, name?, connections?, insecure?, cookie?, auth?, referer?, agent?}` (`insecure` defaults to true). Returns the new id. `400` when the URL is not http/https or the folder is outside the roots. |
-| `POST /api/downloads/<id>/pause`, `/resume`, `/retry` | Change a download's state |
+| `GET /api/state` | Version, console language, uptime, `history_rev`, `exhist_rev`, downloads (id, name, folder, size, done, speed, connections, state, error, extract), settings (with `limit`, `concurrent`, `torbox`), running file job (`queued` count), `catch`: null or `{state, download, left, tried, error, host, files}`, and `torbox`: the magnet links waiting (`id`, `name`, `state` `adding`, `waiting`, `choose` or `failed`, `progress`, `size`, `error`, and `files` while it asks) |
+| `POST /api/downloads` | `{url, dir, name?, connections?, insecure?, extract?, cookie?, auth?, referer?, agent?}` (`insecure` defaults to true, `extract` defaults to false). Returns the new id. `400` when the URL is not http/https or the folder is outside the roots. |
+| `POST /api/downloads/<id>/pause`, `/resume`, `/retry`, `/move` | Change a download's state, or move a queued download (`{dir: "top"\|"up"\|"down"}`) |
 | `POST /api/downloads/<id>/url` | `{url, cookie?, auth?, referer?, agent?}`: a new link for a paused or failed download. It resumes only if the size (and ETag or Last-Modified, when sent) match the part file. |
 | `DELETE /api/downloads/<id>` | Cancel: stops it if running, deletes its part file and state, and removes it from the list. A finished download only leaves the list; its file stays. |
 | `GET /api/history` | The last 100 finished and cancelled downloads: name, path, size, time, state (`done`, `missing`, `deleted`, `cancelled`). Moves, renames and deletes made in the file manager are followed. |
+| `DELETE /api/history[?mode=missing]` | Clear all history records, or only missing files (`mode=missing`); files stay |
 | `DELETE /api/history/<id>` | Drop a record; the file stays |
 | `GET /api/extractions` | The last extractions: archive, folder, time, state (`done`, `failed`, `cancelled`, `missing`, `deleted`), code, error and the packages that came out and are still there. Moves and deletions are followed. |
+| `DELETE /api/extractions[?mode=missing]` | Clear all extraction history records, or only missing folders (`mode=missing`); files stay |
 | `DELETE /api/extractions/<id>` | Drop a record; the files stay |
 | `GET /api/pkg` | `installs` (state `waiting`, `installing`, `done`, `failed`, `unknown`; `error` `space`, `refused`, `installer`, `gone`, `unknown`, with the installer's `code`) and the packages `found` by the last scan |
-| `POST /api/pkg/scan` | Look for packages in the roots |
+| `POST /api/pkg/scan` | `{path?}`: look for packages in the roots, or inside the requested folder |
 | `POST /api/pkg/check` | `{path}`. What the package is (`name`, `kind`, `version`, `size`) and the console's `free` and `margin`, for the page to confirm |
-| `POST /api/pkg/install` | `{path}`. Puts a package in line. |
+| `POST /api/pkg/install` | `{path, delete?}`: puts a package in line; deletes the PKG after confirmed `done` only when `delete` is true. |
 | `DELETE /api/pkg/<id>` | Takes one off the list, unless the PS5 is installing it |
 | `POST /api/catch` | `{download}`: open the page of a failed download on the PS5 again and look for the link |
 | `POST /api/catch/pick`, `/cancel` | `{file}`: take one of the files found; stop looking |
@@ -202,13 +206,15 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `DELETE /api/torbox/<id>` | Take a magnet link off the list. It stays in the TorBox account. |
 | `GET /api/fs/roots` | Mounted roots with free and total space |
 | `GET /api/fs/list?path=` | Entries: name, type, size, modified time |
+| `GET /api/fs/download?path=` | Stream a file from an allowed root as an attachment |
 | `POST /api/fs/mkdir` | `{path}` |
 | `POST /api/fs/rename` | `{path, name}` |
-| `POST /api/fs/paste` | `{op: "copy"|"move", from: [paths], to}`. Starts a job. |
-| `POST /api/fs/delete` | `{paths}`. Starts a job. |
-| `POST /api/fs/extract` | `{path, to, password?, subfolder?, delete?}` (`subfolder` defaults to true). Starts a job; `path` may be any part. The job's `code` says why it failed: `need_password`, `wrong_password`, `missing` (a part), `space`, `damaged`, `unsupported`, `unsafe`, `busy`, `write`, `exists` (without `subfolder`: a name is taken, and `error` is that name). |
-| `POST /api/fs/job/cancel` | Cancel the running job |
-| `POST /api/settings` | `{limit}` in bytes a second, 0 for none. `/api/state` has it in `settings`. |
+| `POST /api/fs/paste` | `{op: "copy"|"move", from: [paths], to}`. Queues a job. |
+| `POST /api/fs/delete` | `{paths}`. Queues a job. |
+| `POST /api/fs/extract` | `{path, to, password?, subfolder?, delete?, only?}` (`subfolder` defaults to true; optional `only` array extracts selected entries). Queues a job; `path` may be any part. The job's `code` says why it failed: `need_password`, `wrong_password`, `missing` (a part), `space`, `damaged`, `unsupported`, `unsafe`, `busy`, `write`, `exists` (without `subfolder`: a name is taken, and `error` is that name). |
+| `POST /api/fs/archive/list` | `{path, password?}`: inspect up to 1000 entries inside an archive without extracting |
+| `POST /api/fs/job/cancel` | Cancel the running job and clear queued file jobs |
+| `POST /api/settings` | `{limit?, concurrent?}` (`limit` in bytes a second, 0 for none; `concurrent` `1..3` simultaneous downloads). `/api/state` has both in `settings`. |
 | `POST /api/favorites` | `{path, on}`. `/api/state` lists them in `settings`. |
 | `GET /api/log[?since=N]` | Up to 32 KB of the log. `X-Log-Offset` says where the next read starts. |
 | `POST /api/exit` | Stop the payload. Running downloads are saved and resume on the next start. |
@@ -225,7 +231,7 @@ The policy is to test the main path only.
 - `tests/test_dl_local.c` runs the real engine over the host HTTP client against a local server written in the test. The server can refuse ranges, cut connections, answer slowly per connection, and change the file between runs. It checks that the file comes out byte for byte, that resume keeps what was done, and that a changed file restarts.
 - File manager operations are tested on a temporary folder on the host.
 - `tests/test_pkg.c` covers what packages say about themselves, the order of installation and the extraction history, over a stand-in installer. `tests/test_catch.c` covers finding links in bytes and telling files from the rest. Reading the browser and the real installer exist only on the PS5.
-- `tests/test_resolve.c` covers the page links, `tests/test_settings.c` the settings, and `tests/test_curl.js` the cURL reader (run where node is installed).
+- `tests/test_resolve.c` covers the page links, `tests/test_settings.c` the settings, `tests/test_history.c` and `tests/test_exhistory.c` the histories, `tests/test_web.c` the HTTP server and API security checks, and `tests/test_curl.js` the cURL reader (run where node is installed).
 - Seen on the maintainer's PS5 (13.60): a MediaFire page link, extracting a zip, downloading to an external drive (up to b13, 2 Dec); an open page of VikingFile, whose link was found 31 s after it opened, and the installation of a 3.4 GB game (b16, 3 Dec).
 - Speed, HTTPS, and behaviour on exFAT and in rest mode are validated by the maintainer on a PS5. Commit messages and release notes say which parts were validated where.
 

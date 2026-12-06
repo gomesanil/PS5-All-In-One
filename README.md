@@ -22,35 +22,37 @@ Downloads:
 
 - Up to 64 connections per file, 32 by default. If the server takes fewer, the download goes on with the ones it accepts.
 - Pause, resume (also after a restart of the payload), retry, and a new link for a download whose link expired. Cancelling deletes what was downloaded.
-- A queue: more links can be added while one downloads.
+- A queue: more links (or batches of links) can be added while one downloads, prioritized/reordered, and up to 3 downloads can run simultaneously.
+- Optional auto-extract per download when finished, and bulk clearing of history entries.
 - Saves to the console or straight to an external drive, with favourite folders and a speed limit.
 - A history of finished and cancelled downloads, where each file can be extracted, moved or deleted.
 - Asks the console to stay awake while it works.
 
 Archives:
 
-- Extracts zip, rar, 7z, tar, tar.gz and tar.xz on the console, also with a password or split in parts.
+- Extracts zip, rar, 7z, tar, tar.gz and tar.xz on the console, also with a password or split in parts, and can queue multiple selected archives.
+- Lists archive contents before extracting so you can inspect or extract only selected files.
 - Extracts into a new subfolder or straight into the folder you pick. It checks first that everything fits and never replaces a file.
 - A history of extractions, with the PKGs that came out of each archive.
 - Solid archives in the old RAR4 format are not supported.
 
 PKGs:
 
-- Installs PKGs from the Files tab, the histories, or the Install PKG tab, which finds the ones on the console and the drives. Before installing, it shows how much space the console will have left, and a package that does not fit is not installed. The PKG can be deleted there once the game is installed.
+- Installs PKGs (one or several selected) from the Files tab, the histories, or the Install PKG tab, which scans the console/drives or a specific folder you pick. Before installing, it shows how much space the console will have left, and a package that does not fit is not installed. The PKG can be deleted there once installed, or optionally removed automatically after a confirmed install.
 - A queue that puts the game first, then its update, then its DLC. It shows the progress, and the reason when the PS5 refuses one.
-- Says "installed" only when the PS5 says so. The PKG file is never deleted on its own.
+- Says "installed" only when the PS5 says so. The PKG file is never deleted unless you ask.
 
 Files:
 
-- Browse, create folders, rename, copy, move and delete on `/data`, USB drives (`/mnt/usb0` to `/mnt/usb7`), `/mnt/ext0` and `/mnt/ext1`.
+- Browse, filter, sort, create folders, rename, copy, move, download files to your phone/PC, and delete on `/data`, USB drives (`/mnt/usb0` to `/mnt/usb7`), `/mnt/ext0` and `/mnt/ext1`.
 - Deleting always asks first. The PS5 has no recycle bin.
 
-The page and notifications are in English, Portuguese, Spanish, French, German, Russian and Japanese. They follow the console's language, and the page has a selector at the top.
+The page (with manual light/dark theme toggle) and notifications are in English, Portuguese, Spanish, French, German, Russian and Japanese. They follow the console's language, and the page has a selector at the top.
 
 ## Which links work
 
 - Direct HTTP and HTTPS links to a file.
-- Page links of Pixeldrain, MediaFire, Google Drive, Dropbox and GitHub.
+- Page links of Pixeldrain, MediaFire, Google Drive, Dropbox, GitHub, GitLab and Hugging Face.
 - Pages of other sites, with a captcha for example: the page opens by itself in the PS5's browser. Pass the check and press the site's download button on the TV. For 2 minutes the payload looks for the file's link and starts the download by itself. It does not work with every site. The other way is to do it on a phone or PC and paste the direct link.
 
 To find that link, the payload reads the memory of the PS5's browser. It does so only after you give it a link that opens a page, only for those 2 minutes, changes nothing there and keeps nothing but the link. It asks the hosts of the likely links whether they are the file.
