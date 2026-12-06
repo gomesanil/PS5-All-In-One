@@ -99,7 +99,7 @@ body {
 .tv { font-size: 20px; }
 
 /* Luminous PS5 focus ring: easy to spot from the couch */
-.btn:focus, nav button:focus, input:focus, select:focus, textarea:focus, .path button:focus, .fav button:focus, .by-hand:focus, footer button:focus {
+.btn:focus-visible, nav button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .path button:focus-visible, .fav button:focus-visible, .by-hand:focus-visible, footer button:focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
   box-shadow: 0 0 0 6px var(--focus-glow), 0 8px 24px rgba(0, 112, 243, .35);
@@ -289,7 +289,13 @@ select option { background: var(--opt-bg); color: var(--ink); }
 .dl:first-child { border-top: 0; padding-top: 0; }
 .dl:last-child { padding-bottom: 0; }
 #tb-list .dl:last-child { padding-bottom: 18px; }
-#tb-card summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+#tb-card summary, #smb-card summary { cursor: pointer; font-weight: 600; color: var(--title-ink); }
+#smb-card[open] summary { margin-bottom: 14px; }
+#smb-list { margin-bottom: 14px; }
+#smb-list .pkgs { margin-top: 0; }
+.smb-grid { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(130px, 1fr) minmax(130px, 1fr) auto; gap: 10px; align-items: end; }
+.smb-grid label { margin: 0 0 6px; }
+@media (max-width: 720px) { .smb-grid { grid-template-columns: 1fr; } }
 #tb-card[open] summary { margin-bottom: 12px; }
 #tb-list:not(:empty) + #dl-list .dl:first-child { border-top: 1px solid var(--line); padding-top: 18px; }
 .dl .name { font-weight: 600; font-size: 1.02em; word-break: break-all; color: var(--title-ink); }
@@ -336,21 +342,24 @@ select option { background: var(--opt-bg); color: var(--ink); }
 .empty { color: var(--ink-mute); text-align: center; padding: 26px 12px; margin: 0; }
 
 /* Storage drive cards */
-.roots { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.roots { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; margin-bottom: 14px; }
 .roots .root-btn {
+  min-width: 0; overflow: hidden; white-space: normal;
   text-align: left; border-radius: 16px; padding: 14px 16px;
   display: flex; flex-direction: column; align-items: stretch; gap: 6px;
-  background: rgba(255, 255, 255, .04); border: 1px solid var(--line);
+  background: var(--surface-soft); border: 1px solid var(--line); color: var(--ink);
 }
 .roots .root-btn.primary {
-  background: linear-gradient(135deg, rgba(0, 112, 243, .32), rgba(56, 189, 248, .12));
-  border-color: rgba(56, 189, 248, .55);
-  box-shadow: 0 8px 24px rgba(0, 112, 243, .22);
+  background: linear-gradient(135deg, rgba(0, 112, 243, .22), rgba(56, 189, 248, .12));
+  border-color: rgba(56, 189, 248, .55); color: var(--ink);
+  box-shadow: 0 8px 24px rgba(0, 112, 243, .16);
 }
-.roots .root-top { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-family: ui-monospace, Consolas, monospace; }
+.roots .root-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-width: 0; font-weight: 700; font-family: ui-monospace, Consolas, monospace; }
+.roots .root-top > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roots .root-top > span:last-child { flex: none; font-size: .9em; }
 .roots small { display: block; font-weight: 400; color: var(--ink-dim); font-size: .82em; }
-.roots .root-meter { height: 5px; border-radius: 99px; background: rgba(255, 255, 255, .12); overflow: hidden; margin-top: 2px; }
-.roots .root-meter i { display: block; height: 100%; background: var(--ps-cyan); border-radius: 99px; }
+.roots .root-meter { height: 5px; border-radius: 99px; background: var(--bar-bg); overflow: hidden; margin-top: 2px; }
+.roots .root-meter i { display: block; height: 100%; background: var(--ps-blue); border-radius: 99px; }
 
 .path {
   font-family: ui-monospace, Consolas, monospace; font-size: .92em; word-break: break-all;
@@ -633,6 +642,28 @@ footer .support-foot { color: var(--support-foot); }
   </section>
 
   <section id="page-fs" hidden>
+    <details class="card" id="smb-card">
+      <summary data-t="smb_title"></summary>
+      <div id="smb-list"></div>
+      <form id="smb-form" class="smb-grid">
+        <div>
+          <label for="smb-url" data-t="smb_url"></label>
+          <input type="text" id="smb-url" spellcheck="false" autocomplete="off" placeholder="smb://192.168.18.157/GAMES">
+        </div>
+        <div>
+          <label for="smb-user" data-t="smb_user"></label>
+          <input type="text" id="smb-user" spellcheck="false" autocomplete="off">
+        </div>
+        <div>
+          <label for="smb-pass" data-t="smb_pass"></label>
+          <input type="password" id="smb-pass" autocomplete="off">
+        </div>
+        <div>
+          <button type="submit" class="btn primary" id="smb-add" data-t="smb_add"></button>
+        </div>
+      </form>
+      <p class="msg" id="smb-msg" hidden></p>
+    </details>
     <div class="card">
       <div class="roots" id="roots"></div>
       <div class="favs" id="fs-favs"></div>
@@ -668,26 +699,6 @@ footer .support-foot { color: var(--support-foot); }
       <div class="list" id="fs-list"></div>
       <p class="msg" id="fs-msg" hidden></p>
     </div>
-    <details class="card" id="smb-card">
-      <summary data-t="smb_title"></summary>
-      <div id="smb-list"></div>
-      <label for="smb-url" data-t="smb_url"></label>
-      <input type="text" id="smb-url" spellcheck="false" autocomplete="off" placeholder="smb://192.168.18.157/GAMES">
-      <div class="row" style="margin-top:8px">
-        <div class="grow">
-          <label for="smb-user" data-t="smb_user"></label>
-          <input type="text" id="smb-user" spellcheck="false" autocomplete="off">
-        </div>
-        <div class="grow">
-          <label for="smb-pass" data-t="smb_pass"></label>
-          <input type="password" id="smb-pass" autocomplete="off">
-        </div>
-      </div>
-      <div class="row" style="margin-top:12px">
-        <button class="btn primary small" id="smb-add" data-t="smb_add"></button>
-      </div>
-      <p class="msg" id="smb-msg" hidden></p>
-    </details>
   </section>
 
   <section id="page-pkg" hidden>
@@ -1909,7 +1920,8 @@ function renderSmbList() {
   });
   box.appendChild(ul);
 }
-$("smb-add").onclick = async function () {
+$("smb-form").onsubmit = async function (e) {
+  e.preventDefault();
   const url = $("smb-url").value.trim(), user = $("smb-user").value.trim(), pass = $("smb-pass").value;
   const m = $("smb-msg"); m.hidden = true;
   if (!url) return;
@@ -2688,7 +2700,9 @@ function renderRoots(box, onPick, current) {
     const b = el("button", "btn root-btn" + (act ? " primary" : ""));
     const usedPct = r.total > 0 ? Math.min(100, Math.max(0, Math.round(((r.total - r.free) / r.total) * 100))) : 0;
     const top = el("span", "root-top");
-    top.appendChild(el("span", "", r.path));
+    const nameSp = el("span", "", r.path);
+    nameSp.title = r.path;
+    top.appendChild(nameSp);
     top.appendChild(el("span", "", r.total > 0 ? usedPct + "%" : ""));
     b.appendChild(top);
     b.appendChild(el("small", "", r.total > 0 ? t("free_of", { free: fmtBytes(r.free), total: fmtBytes(r.total) }) : t("smb_offline")));
