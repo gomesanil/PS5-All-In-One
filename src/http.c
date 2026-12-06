@@ -282,6 +282,7 @@ static void read_info(const char *hdrs, size_t len, http_info_t *info)
 #ifdef __PROSPERO__
 
 #include "certs_pem.h"  /* generated from certs/mozilla-roots.pem by tools/embed_web.py */
+#include <dlfcn.h>
 
 int sceNetInit(void);
 int sceNetPoolCreate(const char *name, int size, int flags);
@@ -512,6 +513,7 @@ static int load_roots(int der)
                  s.count, fmt, (unsigned)r, loaded, (unsigned)first_err);
     }
     log_line("http: the library now lists %d CA certificate(s)", ca_list_count());
+    log_line("http: sceSslLoadRootCACert symbol %s in libSceSsl", dlsym(RTLD_DEFAULT, "sceSslLoadRootCACert") ? "found" : "missing");
     cert_set_free(&s);
     return loaded;
 }

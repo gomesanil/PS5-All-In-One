@@ -67,7 +67,7 @@ static struct {
     char page[HTTP_URL_MAX], host[128], error[32];
     long long until, ended;
     file_t file[MAX_FILES];
-    int nfile;
+    int nfile, tried;
 } g_c;
 static volatile int g_cancel, g_busy;
 static pthread_t g_thread;
@@ -341,6 +341,9 @@ static int try_links(const char *page, int insecure)
             }
             g_tries++;
             if (score == 1) g_guesses++;
+            pthread_mutex_lock(&g_lock);
+            g_c.tried = g_tries;
+            pthread_mutex_unlock(&g_lock);
             /* A link may only work some seconds after it shows up */
             s->again = ++s->tries < 3 ? now_ms() + RETRY_MS : -1;
             if (!is_file(g_wait[i].url, score, page, insecure, &f)) continue;
@@ -715,8 +718,8 @@ void catch_json(jb_t *b)
         jb_printf(b, "\"catch\":null");
     } else {
         long long left = g_c.state == C_WATCHING ? (g_c.until - now_ms()) / 1000 : 0;
-        jb_printf(b, "\"catch\":{\"state\":\"%s\",\"download\":%d,\"left\":%lld,\"error\":\"%s\",\"host\":", k_state[g_c.state], g_c.download,
-                  left > 0 ? left : 0, g_c.error);
+        jb_printf(b, "\"catch\":{\"state\":\"%s\",\"download\":%d,\"left\":%lld,\"tried\":%d,\"error\":\"%s\",\"host\":",
+                  k_state[g_c.state], g_c.download, left > 0 ? left : 0, g_c.tried, g_c.error);
         jb_str(b, g_c.host);
         jb_printf(b, ",\"files\":[");
         for (int i = 0; g_c.state == C_CHOOSE && i < g_c.nfile; i++) {

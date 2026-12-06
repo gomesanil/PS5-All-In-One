@@ -15,4 +15,7 @@ int resolve_rewrite(const char *url, char *out, size_t n);
 /* The download button's link in a MediaFire page. Returns 1 if it is there. */
 int resolve_mediafire_page(const char *html, char *out, size_t n);
 
+/* The confirmed file link in a Google Drive warning page. Returns 1 if it is there. */
+int resolve_drive_page(const char *html, char *out, size_t n);
+
 #endif /* RESOLVE_H */

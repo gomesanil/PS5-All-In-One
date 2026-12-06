@@ -106,6 +106,28 @@ static int github(const char *path, char *out, size_t n)
     return fits(snprintf(out, n, "https://github.com%.*s/raw/%.*s", (int)(p - path), path, (int)strcspn(p + 6, "?#"), p + 6), n);
 }
 
+static int gitlab(const char *path, char *out, size_t n)
+{
+    const char *p = strstr(path, "/-/blob/");
+    if (!p || p == path) return 0;
+    return fits(snprintf(out, n, "https://gitlab.com%.*s/-/raw/%.*s", (int)(p - path), path,
+                         (int)strcspn(p + 8, "?#"), p + 8), n);
+}
+
+static int huggingface(const char *path, char *out, size_t n)
+{
+    const char *s = path;
+    int need = !strncmp(s, "/datasets/", 10) || !strncmp(s, "/spaces/", 8) ? 3 : 2;
+    for (int i = 0; i < need; i++) {
+        if (*s != '/') return 0;
+        s = strchr(s + 1, '/');
+        if (!s) return 0;
+    }
+    if (strncmp(s, "/blob/", 6)) return 0;
+    return fits(snprintf(out, n, "https://huggingface.co%.*s/resolve/%.*s", (int)(s - path), path,
+                         (int)strcspn(s + 6, "?#"), s + 6), n);
+}
+
 int resolve_rewrite(const char *url, char *out, size_t n)
 {
     char host[128], id[128];
@@ -116,6 +138,8 @@ int resolve_rewrite(const char *url, char *out, size_t n)
     if (!strcmp(host, "drive.google.com") || !strcmp(host, "docs.google.com")) return drive(path, out, n);
     if (!strcmp(host, "dropbox.com")) return dropbox(url, path, out, n);
     if (!strcmp(host, "github.com")) return github(path, out, n);
+    if (!strcmp(host, "gitlab.com")) return gitlab(path, out, n);
+    if (!strcmp(host, "huggingface.co")) return huggingface(path, out, n);
     return 0;
 }
 
@@ -160,6 +184,68 @@ static int mediafire_file(const char *link)
     return split(link, host, sizeof(host), &path) && ends_with(host, ".mediafire.com") && path[0] == '/';
 }
 
+static int drive_host(const char *link)
+{
+    char host[128];
+    const char *path;
+    for (const char *c = link; *c; c++)
+        if ((unsigned char)*c <= ' ' || *c == 127) return 0;
+    if (!split(link, host, sizeof(host), &path) || path[0] != '/') return 0;
+    return !strcmp(host, "drive.usercontent.google.com") || !strcmp(host, "drive.google.com") || !strcmp(host, "docs.google.com");
+}
+
+static int tag_attr(const char *tag, const char *end, const char *attr, char *out, size_t n)
+{
+    size_t alen = strlen(attr);
+    for (const char *a = tag; a < end; a++) {
+        if ((a == tag || isspace((unsigned char)a[-1])) && !strncasecmp(a, attr, alen) && a[alen] == '=' && a[alen + 1] == '"')
+            return attr_value(a + alen + 2, out, n);
+    }
+    return 0;
+}
+
+int resolve_drive_page(const char *html, char *out, size_t n)
+{
+    const char *form = strstr(html, "id=\"download-form\"");
+    if (form) {
+        const char *tag = form, *end = strchr(form, '>');
+        while (tag > html && *tag != '<') tag--;
+        if (end && tag_attr(tag, end, "action", out, n) && drive_host(out)) {
+            const char *fend = strstr(end, "</form>");
+            size_t len = strlen(out);
+            char sep = strchr(out, '?') ? '&' : '?';
+            if (!fend) fend = html + strlen(html);
+            int params = 0;
+            for (const char *in = end + 1; in < fend && (in = strstr(in, "<input")) != NULL && in < fend; in += 6) {
+                const char *iend = strchr(in, '>');
+                char nm[64], val[256];
+                if (!iend || iend > fend) break;
+                if (tag_attr(in, iend, "name", nm, sizeof(nm)) && tag_attr(in, iend, "value", val, sizeof(val))) {
+                    int k = snprintf(out + len, n - len, "%c%s=%s", sep, nm, val);
+                    if (!fits(k, n - len)) return 0;
+                    len += (size_t)k;
+                    sep = '&';
+                    params++;
+                }
+            }
+            if (params > 0) return 1;
+        }
+    }
+    const char *uc = strstr(html, "id=\"uc-download-link\"");
+    if (uc) {
+        const char *tag = uc, *end = strchr(uc, '>');
+        char href[2048];
+        while (tag > html && *tag != '<') tag--;
+        if (end && tag_attr(tag, end, "href", href, sizeof(href))) {
+            if (!strncmp(href, "/uc?", 4)) {
+                return fits(snprintf(out, n, "https://drive.google.com%s", href), n);
+            }
+            if (drive_host(href) && (size_t)snprintf(out, n, "%s", href) < n) return 1;
+        }
+    }
+    return 0;
+}
+
 int resolve_mediafire_page(const char *html, char *out, size_t n)
 {
     for (const char *id = html; (id = strstr(id, "id=\"downloadButton\"")) != NULL; id++) {
@@ -178,7 +264,8 @@ int resolve_mediafire_page(const char *html, char *out, size_t n)
     return 0;
 }
 
-static int mediafire(const char *url, int insecure, const http_opts_t *opts, char *out, size_t n)
+static int fetch_page(const char *url, int insecure, const http_opts_t *opts, int (*parse)(const char *, char *, size_t),
+                      const char *site, char *out, size_t n)
 {
     http_info_t info;
     char *html = malloc(PAGE_MAX_BYTES + 1);
@@ -186,12 +273,12 @@ static int mediafire(const char *url, int insecure, const http_opts_t *opts, cha
     size_t got = 0;
     int k, ok = 0;
     if (!c) {
-        log_line("resolve: MediaFire's page did not come: %s", html ? info.error : "out of memory");
+        log_line("resolve: %s page did not come: %s", site, html ? info.error : "out of memory");
     } else if (info.page) {
         while (got < PAGE_MAX_BYTES && (k = http_read(c, html + got, PAGE_MAX_BYTES - got)) > 0) got += (size_t)k;
         html[got] = 0;
-        ok = resolve_mediafire_page(html, out, n);
-        if (!ok) log_line("resolve: no download button in MediaFire's page (%zu bytes)", got);
+        ok = parse(html, out, n);
+        if (!ok) log_line("resolve: no download link in %s page (%zu bytes)", site, got);
     }
     if (c) http_close(c);
     free(html);
@@ -206,9 +293,18 @@ int resolve_link(const char *url, int insecure, const http_opts_t *opts, char *o
     if (!split(url, host, sizeof(host), &path)) return 0;
     if (!strcmp(host, "mediafire.com") && (!strncmp(path, "/file/", 6) || !strncmp(path, "/file_premium/", 14) ||
                                            !strncmp(path, "/download/", 10) || !strncmp(path, "/?", 2)))
-        ok = mediafire(url, insecure, opts, out, n);
-    else
+        ok = fetch_page(url, insecure, opts, resolve_mediafire_page, "MediaFire", out, n);
+    else if (!strcmp(host, "drive.usercontent.google.com") && !strncmp(path, "/download", 9))
+        ok = fetch_page(url, insecure, opts, resolve_drive_page, "Google Drive", out, n);
+    else {
         ok = resolve_rewrite(url, out, n);
+        if (ok && (!strcmp(host, "drive.google.com") || !strcmp(host, "docs.google.com"))) {
+            char *confirmed = malloc(n);
+            if (confirmed && fetch_page(out, insecure, opts, resolve_drive_page, "Google Drive", confirmed, n))
+                snprintf(out, n, "%s", confirmed);
+            free(confirmed);
+        }
+    }
     if (ok && split(out, to, sizeof(to), &rest)) log_line("resolve: a page of %s, the file is at %s", host, to);
     return ok;
 }
