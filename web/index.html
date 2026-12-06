@@ -668,6 +668,26 @@ footer .support-foot { color: var(--support-foot); }
       <div class="list" id="fs-list"></div>
       <p class="msg" id="fs-msg" hidden></p>
     </div>
+    <details class="card" id="smb-card">
+      <summary data-t="smb_title"></summary>
+      <div id="smb-list"></div>
+      <label for="smb-url" data-t="smb_url"></label>
+      <input type="text" id="smb-url" spellcheck="false" autocomplete="off" placeholder="smb://192.168.18.157/GAMES">
+      <div class="row" style="margin-top:8px">
+        <div class="grow">
+          <label for="smb-user" data-t="smb_user"></label>
+          <input type="text" id="smb-user" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="grow">
+          <label for="smb-pass" data-t="smb_pass"></label>
+          <input type="password" id="smb-pass" autocomplete="off">
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary small" id="smb-add" data-t="smb_add"></button>
+      </div>
+      <p class="msg" id="smb-msg" hidden></p>
+    </details>
   </section>
 
   <section id="page-pkg" hidden>
@@ -817,6 +837,9 @@ const I18N = {
     pkg_install_sel: "Install selected ({n})",
     pkg_delete_after: "Delete PKG after installation succeeds",
     catch_tried: "{n} candidate link(s) checked",
+    smb_title: "Network shares (SMB)", smb_url: "Share address", smb_user: "User (optional)",
+    smb_pass: "Password (optional)", smb_add: "Add share", smb_added: "SMB share added.",
+    smb_empty: "No SMB shares configured.", smb_remove: "Remove", smb_offline: "Offline",
     lang_name: "English",
   },
   pt: {
@@ -921,6 +944,9 @@ const I18N = {
     pkg_install_sel: "Instalar selecionados ({n})",
     pkg_delete_after: "Apagar PKG após instalar com sucesso",
     catch_tried: "{n} link(s) candidato(s) verificado(s)",
+    smb_title: "Discos em rede (SMB)", smb_url: "Endereço do compartilhamento", smb_user: "Usuário (opcional)",
+    smb_pass: "Senha (opcional)", smb_add: "Adicionar disco", smb_added: "Compartilhamento SMB adicionado.",
+    smb_empty: "Nenhum compartilhamento SMB configurado.", smb_remove: "Remover", smb_offline: "Offline",
     lang_name: "Português",
   },
   es: {
@@ -1025,6 +1051,9 @@ const I18N = {
     pkg_install_sel: "Instalar seleccionados ({n})",
     pkg_delete_after: "Borrar PKG tras instalar correctamente",
     catch_tried: "{n} enlace(s) candidato(s) comprobado(s)",
+    smb_title: "Discos en red (SMB)", smb_url: "Dirección del recurso", smb_user: "Usuario (opcional)",
+    smb_pass: "Contraseña (opcional)", smb_add: "Añadir recurso", smb_added: "Recurso SMB añadido.",
+    smb_empty: "No hay recursos SMB configurados.", smb_remove: "Quitar", smb_offline: "Sin conexión",
     lang_name: "Español",
   },
   fr: {
@@ -1129,6 +1158,9 @@ const I18N = {
     pkg_install_sel: "Installer la sélection ({n})",
     pkg_delete_after: "Supprimer le PKG après installation réussie",
     catch_tried: "{n} lien(s) candidat(s) testé(s)",
+    smb_title: "Partages réseau (SMB)", smb_url: "Adresse du partage", smb_user: "Utilisateur (optionnel)",
+    smb_pass: "Mot de passe (optionnel)", smb_add: "Ajouter le partage", smb_added: "Partage SMB ajouté.",
+    smb_empty: "Aucun partage SMB configuré.", smb_remove: "Supprimer", smb_offline: "Hors ligne",
     lang_name: "Français",
   },
   de: {
@@ -1233,6 +1265,9 @@ const I18N = {
     pkg_install_sel: "Auswahl installieren ({n})",
     pkg_delete_after: "PKG nach erfolgreicher Installation löschen",
     catch_tried: "{n} mögliche Link(s) geprüft",
+    smb_title: "Netzwerkfreigaben (SMB)", smb_url: "Freigabe-Adresse", smb_user: "Benutzer (optional)",
+    smb_pass: "Passwort (optional)", smb_add: "Freigabe hinzufügen", smb_added: "SMB-Freigabe hinzugefügt.",
+    smb_empty: "Keine SMB-Freigaben konfiguriert.", smb_remove: "Entfernen", smb_offline: "Offline",
     lang_name: "Deutsch",
   },
   ru: {
@@ -1337,6 +1372,9 @@ const I18N = {
     pkg_install_sel: "Установить выбранные ({n})",
     pkg_delete_after: "Удалить PKG после успешной установки",
     catch_tried: "Проверено ссылок: {n}",
+    smb_title: "Сетевые диски (SMB)", smb_url: "Адрес шары", smb_user: "Пользователь (необяз.)",
+    smb_pass: "Пароль (необяз.)", smb_add: "Добавить диск", smb_added: "Сетевой диск SMB добавлен.",
+    smb_empty: "Сетевые диски SMB не настроены.", smb_remove: "Удалить", smb_offline: "Не в сети",
     lang_name: "Русский",
   },
   ja: {
@@ -1441,6 +1479,9 @@ const I18N = {
     pkg_install_sel: "選択したものをインストール ({n})",
     pkg_delete_after: "インストール成功後に PKG を削除",
     catch_tried: "{n} 件の候補リンクを確認済み",
+    smb_title: "ネットワーク共有 (SMB)", smb_url: "共有アドレス", smb_user: "ユーザー (任意)",
+    smb_pass: "パスワード (任意)", smb_add: "共有を追加", smb_added: "SMB 共有を追加しました。",
+    smb_empty: "SMB 共有が設定されていません。", smb_remove: "削除", smb_offline: "オフライン",
     lang_name: "日本語",
   },
 };
@@ -1844,7 +1885,46 @@ function renderSettings() {
   });
   sel.value = cur;
   if ($("concurrent")) $("concurrent").value = String(state.settings.concurrent || 1);
+  renderSmbList();
 }
+function renderSmbList() {
+  const box = $("smb-list");
+  if (!box) return;
+  const list = (state && state.settings && state.settings.smb) || [];
+  box.innerHTML = "";
+  if (!list.length) { box.appendChild(el("p", "hint", t("smb_empty"))); return; }
+  const ul = el("ul", "pkgs");
+  list.forEach(function (s) {
+    const li = el("li");
+    li.appendChild(el("span", "", s.url + (s.user ? " · " + s.user : "")));
+    li.appendChild(actionBtn(t("smb_remove"), async function () {
+      try {
+        await api("DELETE", "/api/smb/" + s.id);
+        await poll();
+        if (fsPath === s.url || fsPath.indexOf(s.url + "/") === 0) fsPath = "";
+        if (tab === "fs") openFolder(fsPath || "");
+      } catch (e) { /* handled */ }
+    }, "danger"));
+    ul.appendChild(li);
+  });
+  box.appendChild(ul);
+}
+$("smb-add").onclick = async function () {
+  const url = $("smb-url").value.trim(), user = $("smb-user").value.trim(), pass = $("smb-pass").value;
+  const m = $("smb-msg"); m.hidden = true;
+  if (!url) return;
+  $("smb-add").disabled = true;
+  try {
+    await api("POST", "/api/smb", { url: url, user: user, pass: pass });
+    $("smb-url").value = ""; $("smb-user").value = ""; $("smb-pass").value = "";
+    m.className = "msg ok"; m.textContent = t("smb_added"); m.hidden = false;
+    await poll();
+    if (tab === "fs") { await loadRoots(); renderFs(); }
+  } catch (e) {
+    m.className = "msg bad"; m.textContent = errText(e.message); m.hidden = false;
+  }
+  $("smb-add").disabled = false;
+};
 $("limit").onchange = function () { const v = $("limit").value; act(function () { return api("POST", "/api/settings", { limit: Math.round(v * 1048576) }); }); };
 $("concurrent").onchange = function () { const v = parseInt($("concurrent").value, 10) || 1; act(function () { return api("POST", "/api/settings", { concurrent: v }); }); };
 
@@ -2609,9 +2689,9 @@ function renderRoots(box, onPick, current) {
     const usedPct = r.total > 0 ? Math.min(100, Math.max(0, Math.round(((r.total - r.free) / r.total) * 100))) : 0;
     const top = el("span", "root-top");
     top.appendChild(el("span", "", r.path));
-    top.appendChild(el("span", "", usedPct + "%"));
+    top.appendChild(el("span", "", r.total > 0 ? usedPct + "%" : ""));
     b.appendChild(top);
-    b.appendChild(el("small", "", t("free_of", { free: fmtBytes(r.free), total: fmtBytes(r.total) })));
+    b.appendChild(el("small", "", r.total > 0 ? t("free_of", { free: fmtBytes(r.free), total: fmtBytes(r.total) }) : t("smb_offline")));
     const meter = el("span", "root-meter"), fill = el("i"); fill.style.width = usedPct + "%"; meter.appendChild(fill);
     b.appendChild(meter);
     b.onclick = function () { onPick(r.path); };

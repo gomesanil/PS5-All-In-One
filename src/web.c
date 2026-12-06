@@ -10,6 +10,7 @@
 #include "log.h"
 #include "pkg.h"
 #include "settings.h"
+#include "smb.h"
 #include "torbox.h"
 #include "ui_text.h"
 #include "util.h"
@@ -187,14 +188,26 @@ static void send_log(int fd, const char *query)
 
 static void send_file(int fd, const char *real, long long size)
 {
-    FILE *f = fopen(real, "rb");
-    if (!f) {
-        respond_result(fd, 0, strerror(errno));
-        return;
+    FILE *f = NULL;
+    smb_file_t *sf = NULL;
+    char serr[128] = "";
+    if (smb_is_path(real)) {
+        sf = smb_open_read(real, serr, sizeof(serr));
+        if (!sf) {
+            respond_result(fd, 0, serr[0] ? serr : "cannot read SMB file");
+            return;
+        }
+    } else {
+        f = fopen(real, "rb");
+        if (!f) {
+            respond_result(fd, 0, strerror(errno));
+            return;
+        }
     }
     char *buf = malloc(FILE_CHUNK);
     if (!buf) {
-        fclose(f);
+        if (sf) smb_close(sf);
+        else fclose(f);
         respond(fd, 500, "text/plain", NULL, "out of memory", 13);
         return;
     }
@@ -212,12 +225,15 @@ static void send_file(int fd, const char *real, long long size)
                       "Content-Disposition: attachment; filename=\"%s\"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
                       size, fname[0] ? fname : "download");
     if (hn > 0 && write_all(fd, hdr, (size_t)hn)) {
-        size_t got;
-        while ((got = fread(buf, 1, FILE_CHUNK, f)) > 0)
-            if (!write_all(fd, buf, got)) break;
+        for (;;) {
+            long long got = sf ? smb_read(sf, buf, FILE_CHUNK) : (long long)fread(buf, 1, FILE_CHUNK, f);
+            if (got <= 0) break;
+            if (!write_all(fd, buf, (size_t)got)) break;
+        }
     }
     free(buf);
-    fclose(f);
+    if (sf) smb_close(sf);
+    else fclose(f);
 }
 
 /* The strings of a JSON array of strings, copied into one block; returns how many */
@@ -363,12 +379,21 @@ static void api_fs(int fd, const char *method, const char *rest, const char *que
             respond_json(fd, 200, &b);
     } else if (!strcmp(rest, "download") && !strcmp(method, "GET")) {
         char real[FS_PATH_MAX];
-        struct stat st;
-        if (!query_get(query, "path", path, sizeof(path)) || !fs_resolve(path, real, sizeof(real)) ||
-            stat(real, &st) != 0 || !S_ISREG(st.st_mode))
-            respond_result(fd, 0, "file not found in the allowed drives");
-        else
-            send_file(fd, real, (long long)st.st_size);
+        long long fsize = -1;
+        int ok_file = query_get(query, "path", path, sizeof(path)) && fs_resolve(path, real, sizeof(real));
+        if (ok_file) {
+            if (smb_is_path(real)) {
+                smb_stat_t sst;
+                if (smb_stat(real, &sst) && !sst.dir) fsize = sst.size;
+                else ok_file = 0;
+            } else {
+                struct stat st;
+                if (stat(real, &st) == 0 && S_ISREG(st.st_mode)) fsize = (long long)st.st_size;
+                else ok_file = 0;
+            }
+        }
+        if (!ok_file) respond_result(fd, 0, "file not found in the allowed drives");
+        else send_file(fd, real, fsize);
     } else if (strcmp(method, "POST") != 0) {
         respond(fd, 400, "text/plain", NULL, "use POST", 8);
     } else if (!strcmp(rest, "mkdir")) {
@@ -567,6 +592,98 @@ static int from_our_page(const char *head)
     return strcasecmp(origin, ours) == 0;
 }
 
+static void api_smb(int fd, const char *method, const char *rest, const char *body)
+{
+    char err[192] = "", url[512] = "", user[128] = "", pass[128] = "", label[64] = "";
+    if (!rest[0] && !strcmp(method, "POST")) {
+        int ok = json_str(body, "url", url, sizeof(url));
+        json_str(body, "user", user, sizeof(user));
+        json_str(body, "pass", pass, sizeof(pass));
+        json_str(body, "label", label, sizeof(label));
+        int id = 0;
+        if (ok && smb_probe(url, user, pass, err, sizeof(err)))
+            id = settings_smb_add(url, user, pass, label, err, sizeof(err));
+        memset(pass, 0, sizeof(pass));
+        if (id > 0) {
+            jb_t b;
+            jb_init(&b);
+            jb_printf(&b, "{\"ok\":true,\"id\":%d}", id);
+            respond_json(fd, 200, &b);
+            jb_free(&b);
+        } else {
+            respond_result(fd, 0, err[0] ? err : "url is required");
+        }
+    } else if (rest[0] == '/' && !strcmp(method, "DELETE")) {
+        respond_result(fd, settings_smb_remove(atoi(rest + 1)), "no such SMB share");
+    } else {
+        respond(fd, 404, "text/plain", NULL, "not found", 9);
+    }
+}
+
+static void stream_smb_pkg(int fd, const char *method, const char *head, const char *target)
+{
+    struct sockaddr_in peer;
+    socklen_t plen = sizeof(peer);
+    if (getpeername(fd, (struct sockaddr *)&peer, &plen) != 0 || peer.sin_family != AF_INET ||
+        ntohl(peer.sin_addr.s_addr) != INADDR_LOOPBACK) {
+        respond(fd, 403, "text/plain", NULL, "loopback only", 13);
+        return;
+    }
+    if (strcmp(method, "GET") != 0 && strcmp(method, "HEAD") != 0) {
+        respond(fd, 405, "text/plain", NULL, "method not allowed", 18);
+        return;
+    }
+    int id = 0;
+    char tok[48] = "", path[FS_PATH_MAX];
+    if (sscanf(target, "/internal/pkg/%d/%47[^.].pkg", &id, tok) != 2 || !pkg_stream_path(id, tok, path, sizeof(path))) {
+        respond(fd, 404, "text/plain", NULL, "not found", 9);
+        return;
+    }
+    smb_stat_t st;
+    if (!smb_stat(path, &st) || st.dir || st.size <= 0) {
+        respond(fd, 404, "text/plain", NULL, "file gone", 9);
+        return;
+    }
+    long long start = 0, end = st.size - 1;
+    int partial = 0;
+    char rng[128];
+    if (http_header(head, strlen(head), "Range", rng, sizeof(rng)) && !strncasecmp(rng, "bytes=", 6)) {
+        char *dash = NULL;
+        start = strtoll(rng + 6, &dash, 10);
+        if (dash && *dash == '-' && dash[1] >= '0' && dash[1] <= '9') end = strtoll(dash + 1, NULL, 10);
+        if (start < 0 || start >= st.size || end < start) {
+            respond(fd, 416, "text/plain", NULL, "range not satisfiable", 21);
+            return;
+        }
+        if (end >= st.size) end = st.size - 1;
+        partial = 1;
+    }
+    long long clen = end - start + 1;
+    char hdr[512];
+    int hn = snprintf(hdr, sizeof(hdr),
+                      "HTTP/1.1 %s\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\n"
+                      "%s%sContent-Length: %lld\r\nConnection: close\r\n\r\n",
+                      partial ? "206 Partial Content" : "200 OK",
+                      partial ? "Content-Range: bytes " : "",
+                      partial ? (snprintf(rng, sizeof(rng), "%lld-%lld/%lld\r\n", start, end, st.size), rng) : "",
+                      clen);
+    if (hn <= 0 || !write_all(fd, hdr, (size_t)hn) || !strcmp(method, "HEAD")) return;
+    smb_file_t *sf = smb_open_read(path, NULL, 0);
+    char *buf = sf ? malloc(FILE_CHUNK) : NULL;
+    if (sf && buf) {
+        long long pos = start;
+        while (pos <= end) {
+            size_t want = (size_t)(end - pos + 1);
+            if (want > FILE_CHUNK) want = FILE_CHUNK;
+            long long r = smb_pread(sf, buf, want, pos);
+            if (r <= 0 || !write_all(fd, buf, (size_t)r)) break;
+            pos += r;
+        }
+    }
+    free(buf);
+    if (sf) smb_close(sf);
+}
+
 static void handle(int fd)
 {
     char *head = malloc(HEAD_MAX), *body = NULL;
@@ -588,7 +705,9 @@ static void handle(int fd)
     else query = none;
     if (strcmp(method, "GET") != 0) log_line("web: %s %s", method, target);
 
-    if (!strncmp(target, "/api/", 5) && !from_our_page(head)) {
+    if (!strncmp(target, "/internal/pkg/", 14)) {
+        stream_smb_pkg(fd, method, head, target);
+    } else if (!strncmp(target, "/api/", 5) && !from_our_page(head)) {
         log_line("web: %s %s refused: not from our page", method, target);
         respond(fd, 403, "text/plain", NULL, "only the page itself may use the API", 36);
     } else if (!strcmp(target, "/") || !strcmp(target, "/index.html")) {
@@ -635,6 +754,8 @@ static void handle(int fd)
         api_torbox(fd, method, target + 11, body);
     } else if (!strncmp(target, "/api/fs/", 8)) {
         api_fs(fd, method, target + 8, query, body);
+    } else if (!strncmp(target, "/api/smb", 8) && (target[8] == 0 || target[8] == '/')) {
+        api_smb(fd, method, target[8] ? target + 9 : "", body);
     } else if (!strcmp(target, "/api/settings") && !strcmp(method, "POST")) {
         int has_limit = json_get(body, "limit") != NULL;
         int has_conc = json_get(body, "concurrent") != NULL;

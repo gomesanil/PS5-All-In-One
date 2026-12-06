@@ -70,7 +70,8 @@ EXTRACTIONS = [
 ]
 HISTORY = [{"id": 1, "state": "done", "name": "store.pkg", "path": "/data/homebrew/store.pkg", "size": 48 * 1024 ** 2, "time": int(START)}]
 CATCH = None
-SETTINGS = {"limit": 0, "concurrent": 1, "favorites": ["/data/games"], "torbox": False}
+SETTINGS = {"limit": 0, "concurrent": 1, "favorites": ["/data/games"], "torbox": False, "smb": []}
+SMB_NEXT = 1
 TORBOX = []  # magnet links waiting for TorBox: adding, waiting (progress grows), then choose
 NEXT_ID = 4
 HISTORY_REV = 1
@@ -150,8 +151,11 @@ def finish_job(job):
 
 
 def roots():
-    return [{"path": p, "free": 410 * GB if p == "/data" else 900 * GB, "total": 825 * GB if p == "/data" else 1000 * GB}
-            for p in ("/data", "/mnt/usb0")]
+    out = [{"path": p, "free": 410 * GB if p == "/data" else 900 * GB, "total": 825 * GB if p == "/data" else 1000 * GB}
+           for p in ("/data", "/mnt/usb0")]
+    for s in SETTINGS["smb"]:
+        out.append({"path": s["url"], "free": 1800 * GB, "total": 2000 * GB})
+    return out
 
 
 def listing(path):
@@ -163,7 +167,7 @@ def listing(path):
         if k != path and k.rsplit("/", 1)[0] == path:
             entries.append({"name": k.rsplit("/", 1)[1], "dir": v["dir"], "size": v.get("size", 0), "mtime": int(START)})
     entries.sort(key=lambda e: (not e["dir"], e["name"].lower()))
-    return {"path": path, "root": path in ("/data", "/mnt/usb0"), "entries": entries}
+    return {"path": path, "root": path in ("/data", "/mnt/usb0") or any(s["url"] == path for s in SETTINGS["smb"]), "entries": entries}
 
 
 class H(BaseHTTPRequestHandler):
@@ -245,6 +249,9 @@ class H(BaseHTTPRequestHandler):
                 else:
                     EXTRACTIONS.clear()
                 EXHIST_REV += 1
+            elif u.path.startswith("/api/smb/"):
+                sid = int(u.path.rsplit("/", 1)[1])
+                SETTINGS["smb"] = [s for s in SETTINGS["smb"] if s["id"] != sid]
             else:
                 did = int(u.path.rsplit("/", 1)[1])
                 kind = u.path.split("/")[2]
@@ -257,7 +264,7 @@ class H(BaseHTTPRequestHandler):
         self.send(200, {"ok": True})
 
     def do_POST(self):
-        global NEXT_ID, JOB, SCANNED, CATCH
+        global NEXT_ID, JOB, SCANNED, CATCH, SMB_NEXT
         u = urlparse(self.path)
         b = self.body()
         with LOCK:
@@ -374,6 +381,15 @@ class H(BaseHTTPRequestHandler):
                         NEXT_ID += 1
                 TORBOX[:] = [x for x in TORBOX if x is not j]
                 return self.send(200, {"ok": True})
+            if u.path == "/api/smb":
+                url = str(b.get("url", "")).rstrip("/")
+                if not url.startswith("smb://") or url.count("/") < 3:
+                    return self.send(400, {"ok": False, "error": "invalid smb:// URL (use smb://host/share)"})
+                SETTINGS["smb"].append({"id": SMB_NEXT, "url": url, "user": b.get("user", ""), "has_pass": bool(b.get("pass")), "label": ""})
+                TREE.setdefault(url, {"dir": True})
+                TREE.setdefault(url + "/PS5-Game.pkg", {"dir": False, "size": 4 * GB})
+                SMB_NEXT += 1
+                return self.send(200, {"ok": True, "id": SMB_NEXT - 1})
             if u.path == "/api/settings":
                 if "limit" in b:
                     SETTINGS["limit"] = b["limit"]

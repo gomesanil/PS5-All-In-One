@@ -53,4 +53,7 @@ int pkg_busy_path(const char *path);
 /* A file or folder was moved to `to`, or deleted when to is NULL. */
 void pkg_path_changed(const char *from, const char *to);
 
+/* Resolves an active SMB PKG install stream token to its smb:// path. Returns 1 if valid. */
+int pkg_stream_path(int id, const char *token, char *out, size_t n);
+
 #endif /* PKG_H */

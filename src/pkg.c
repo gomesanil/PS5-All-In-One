@@ -1,8 +1,10 @@
 #include "pkg.h"
 #include "fs.h"
 #include "log.h"
+#include "smb.h"
 #include "ui_text.h"
 #include "util.h"
+#include "version.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -84,22 +86,29 @@ static uint32_t le32(const unsigned char *p)
     return ((uint32_t)p[3] << 24) | ((uint32_t)p[2] << 16) | ((uint32_t)p[1] << 8) | p[0];
 }
 
-static int read_at(FILE *f, long long off, void *buf, size_t n)
+typedef struct {
+    FILE *f;
+    smb_file_t *sf;
+} pkg_src_t;
+
+static int read_at(pkg_src_t *s, long long off, void *buf, size_t n)
 {
-    return off >= 0 && fseeko(f, (off_t)off, SEEK_SET) == 0 && fread(buf, 1, n, f) == n;
+    if (off < 0) return 0;
+    if (s->sf) return smb_pread(s->sf, buf, n, off) == (long long)n;
+    return fseeko(s->f, (off_t)off, SEEK_SET) == 0 && fread(buf, 1, n, s->f) == n;
 }
 
 /* Where the CNT header is: at the start (PS4), or where the PS5's wrapper says. -1 when it is not
  * found, -2 when the file is no package. */
-static long long cnt_at(FILE *f)
+static long long cnt_at(pkg_src_t *s)
 {
     unsigned char h[0x100], m[4];
-    if (!read_at(f, 0, h, sizeof(h))) return -2;
+    if (!read_at(s, 0, h, sizeof(h))) return -2;
     if (!memcmp(h, "\x7f" "CNT", 4)) return 0;
     size_t where = !memcmp(h, "\x7f" "FIH", 4) ? 0x58 : !memcmp(h, "\x7f" "LIH", 4) ? 0x30 : 0;
     if (!where) return -2;
     long long at = (long long)(((uint64_t)le32(h + where + 4) << 32) | le32(h + where));
-    return at > 0 && read_at(f, at, m, 4) && !memcmp(m, "\x7f" "CNT", 4) ? at : -1;
+    return at > 0 && read_at(s, at, m, 4) && !memcmp(m, "\x7f" "CNT", 4) ? at : -1;
 }
 
 /* A fixed field, without what pads it */
@@ -144,25 +153,39 @@ int pkg_read(const char *path, pkg_info_t *info, char *err, size_t errn)
 {
     unsigned char h[0x100];
     char category[8] = "";
-    struct stat st;
+    pkg_src_t s = { 0 };
     memset(info, 0, sizeof(*info));
     snprintf(info->kind, sizeof(info->kind), "game");
-    FILE *f = fopen(path, "rb");
-    if (!f || fstat(fileno(f), &st) != 0) {
-        snprintf(err, errn, "the file cannot be read");
-        if (f) fclose(f);
-        return 0;
+    if (smb_is_path(path)) {
+        smb_stat_t sst;
+        s.sf = smb_open_read(path, err, errn);
+        if (!s.sf || !smb_stat(path, &sst) || sst.dir) {
+            if (!err[0]) snprintf(err, errn, "the file cannot be read");
+            if (s.sf) smb_close(s.sf);
+            return 0;
+        }
+        info->size = sst.size;
+    } else {
+        struct stat st;
+        s.f = fopen(path, "rb");
+        if (!s.f || fstat(fileno(s.f), &st) != 0) {
+            snprintf(err, errn, "the file cannot be read");
+            if (s.f) fclose(s.f);
+            return 0;
+        }
+        info->size = (long long)st.st_size;
     }
-    info->size = (long long)st.st_size;
-    long long cnt = cnt_at(f);
+    long long cnt = cnt_at(&s);
     if (cnt == -2) {
         snprintf(err, errn, "this is not a PKG: the file is incomplete, or it is something else with that name");
-        fclose(f);
+        if (s.sf) smb_close(s.sf);
+        else fclose(s.f);
         return 0;
     }
     /* A wrapper laid out in another way is still a package: the PS5 reads it by itself */
-    if (cnt < 0 || !read_at(f, cnt, h, sizeof(h))) {
-        fclose(f);
+    if (cnt < 0 || !read_at(&s, cnt, h, sizeof(h))) {
+        if (s.sf) smb_close(s.sf);
+        else fclose(s.f);
         return 1;
     }
     field(h + 0x40, 36, info->content_id, sizeof(info->content_id));
@@ -174,12 +197,12 @@ int pkg_read(const char *path, pkg_info_t *info, char *err, size_t errn)
     for (int pass = 0; count <= 2048 && pass < 2; pass++) {
         for (uint32_t i = 0; i < count; i++) {
             unsigned char e[32];
-            if (!read_at(f, cnt + table + (long long)i * 32, e, sizeof(e))) break;
+            if (!read_at(&s, cnt + table + (long long)i * 32, e, sizeof(e))) break;
             uint32_t id = be32(e), at = be32(e + 4), off = be32(e + 16), size = be32(e + 20);
             if (pass == 0) {
                 if (id != 0x200 || size == 0 || size > 65536 || names) continue;
                 names = calloc(1, (size_t)size + 1);
-                if (names && read_at(f, cnt + off, names, size)) names_len = size;
+                if (names && read_at(&s, cnt + off, names, size)) names_len = size;
                 continue;
             }
             const char *nm = at < names_len ? names + at : "";
@@ -187,7 +210,7 @@ int pkg_read(const char *path, pkg_info_t *info, char *err, size_t errn)
             int sfo = id == 0x1000 || !strcmp(nm, "param.sfo"), js = id == 0x2000 || !strcmp(nm, "param.json");
             if ((!sfo && !js) || size == 0 || size > PARAM_MAX) continue;
             unsigned char *b = calloc(1, (size_t)size + 1);
-            if (b && read_at(f, cnt + off, b, size)) {
+            if (b && read_at(&s, cnt + off, b, size)) {
                 if (sfo) read_sfo(b, size, info, category, sizeof(category));
                 if (js) {
                     read_param_json((const char *)b, info);
@@ -198,7 +221,8 @@ int pkg_read(const char *path, pkg_info_t *info, char *err, size_t errn)
         }
     }
     free(names);
-    fclose(f);
+    if (s.sf) smb_close(s.sf);
+    else fclose(s.f);
     if (!info->title_id[0] && strlen(info->content_id) >= 16)
         snprintf(info->title_id, sizeof(info->title_id), "%.9s", info->content_id + 7);
     /* A PS4 package says what it is; a PS5 one is told by what is in it */
@@ -294,8 +318,12 @@ static int install_once(const job_t *j, uint64_t authid, char *content_id, size_
     memset(&meta, 0, sizeof(meta));
     memset(&info, 0, sizeof(info));
     memset(&playgo, 0, sizeof(playgo));
-    /* The installer sees the payload's /data as /user/data */
-    snprintf(uri, sizeof(uri), "%s%s", strncmp(j->path, "/data/", 6) ? "" : "/user", j->path);
+    /* The installer sees the payload's /data as /user/data, and smb:// via local HTTP range stream */
+    if (smb_is_path(j->path))
+        snprintf(uri, sizeof(uri), "http://127.0.0.1:%d/internal/pkg/%d/%llx.pkg", PSDM_PORT, j->id,
+                 (unsigned long long)(j->time ^ (j->id * 0x9e3779b9ULL)));
+    else
+        snprintf(uri, sizeof(uri), "%s%s", strncmp(j->path, "/data/", 6) ? "" : "/user", j->path);
     snprintf(name, sizeof(name), "%s", j->info.name[0] ? j->info.name : strrchr(j->path, '/') + 1);
     meta.uri = uri;
     meta.ex_uri = meta.scenario = meta.content_id = meta.icon = "";
@@ -523,13 +551,22 @@ static const char *why(unsigned code)
     return code == ERR_SPACE || code == ERR_SPACE_2 ? "space" : code == ERR_REFUSED ? "refused" : "installer";
 }
 
+static int pkg_exists(const char *path)
+{
+    if (smb_is_path(path)) {
+        smb_stat_t st;
+        return smb_stat(path, &st) && !st.dir;
+    }
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
 static void submit(const job_t *copy)
 {
     char cid[49] = "";
     char err[160];
-    struct stat st;
     /* Another installation may have taken the room since this one was queued */
-    int gone = stat(copy->path, &st) != 0, full = !gone && !room_for(copy->info.size, err, sizeof(err));
+    int gone = !pkg_exists(copy->path), full = !gone && !room_for(copy->info.size, err, sizeof(err));
     int code = gone || full ? 0 : installer_submit(copy, cid, sizeof(cid));
     if (full) log_line("pkg: %s: %s", file_name(copy), err);
     pthread_mutex_lock(&g_lock);
@@ -581,11 +618,12 @@ static void follow(const job_t *copy)
     }
     pthread_mutex_unlock(&g_lock);
     if (del_path[0]) {
-        if (unlink(del_path) == 0) {
+        int del_ok = smb_is_path(del_path) ? smb_unlink(del_path, NULL, 0) : (unlink(del_path) == 0);
+        if (del_ok) {
             fs_tell_changed(del_path, NULL);
             log_line("pkg: deleted %s after install", del_path);
         } else {
-            log_line("pkg: could not delete %s (%s)", del_path, strerror(errno));
+            log_line("pkg: could not delete %s (%s)", del_path, smb_is_path(del_path) ? "SMB error" : strerror(errno));
         }
     }
 }
@@ -641,8 +679,7 @@ int pkg_check(const char *path, jb_t *b, char *err, size_t errn)
 {
     char real[FS_PATH_MAX];
     pkg_info_t info;
-    struct stat st;
-    if (!fs_resolve(path, real, sizeof(real)) || stat(real, &st) != 0 || !S_ISREG(st.st_mode)) {
+    if (!fs_resolve(path, real, sizeof(real)) || !pkg_exists(real)) {
         snprintf(err, errn, "the package was not found in the allowed drives");
         return 0;
     }
@@ -657,8 +694,7 @@ int pkg_install_opts(const char *path, int delete_after, char *err, size_t errn)
 {
     char real[FS_PATH_MAX];
     pkg_info_t info;
-    struct stat st;
-    if (!fs_resolve(path, real, sizeof(real)) || stat(real, &st) != 0 || !S_ISREG(st.st_mode)) {
+    if (!fs_resolve(path, real, sizeof(real)) || !pkg_exists(real)) {
         snprintf(err, errn, "the package was not found in the allowed drives");
         return 0;
     }
@@ -791,9 +827,33 @@ static int is_pkg_name(const char *name)
 
 static void scan_dir(const char *dir, int depth, int *left)
 {
+    char path[FS_PATH_MAX], err[160];
+    if (smb_is_path(dir)) {
+        smb_entry_t *se = malloc(sizeof(*se) * 512);
+        int cnt = se ? smb_list(dir, se, 512, err, sizeof(err)) : -1;
+        for (int i = 0; i < cnt && g_running && *left > 0; i++) {
+            (*left)--;
+            if (se[i].name[0] == '.') continue;
+            int k = snprintf(path, sizeof(path), "%s/%s", dir, se[i].name);
+            if (k < 0 || (size_t)k >= sizeof(path)) continue;
+            if (se[i].dir && depth < SCAN_DEPTH) {
+                scan_dir(path, depth + 1, left);
+            } else if (!se[i].dir && is_pkg_name(se[i].name)) {
+                pkg_info_t info;
+                if (!pkg_read(path, &info, err, sizeof(err))) continue;
+                pthread_mutex_lock(&g_lock);
+                if (g_nfound < MAX_FOUND) {
+                    snprintf(g_found[g_nfound].path, FS_PATH_MAX, "%s", path);
+                    g_found[g_nfound++].info = info;
+                }
+                pthread_mutex_unlock(&g_lock);
+            }
+        }
+        free(se);
+        return;
+    }
     DIR *d = opendir(dir);
     struct dirent *e;
-    char path[FS_PATH_MAX], err[160];
     struct stat st;
     while (d && g_running && *left > 0 && (e = readdir(d)) != NULL) {
         (*left)--;
@@ -846,10 +906,17 @@ static void *scan_main(void *arg)
 void pkg_scan_dir(const char *path)
 {
     char real[FS_PATH_MAX] = "";
-    struct stat st;
     if (g_scanning) return;
-    if (path && path[0] && (!fs_resolve(path, real, sizeof(real)) || stat(real, &st) != 0 || !S_ISDIR(st.st_mode)))
-        return;
+    if (path && path[0]) {
+        if (!fs_resolve(path, real, sizeof(real))) return;
+        if (smb_is_path(real)) {
+            smb_stat_t sst;
+            if (!smb_stat(real, &sst) || !sst.dir) return;
+        } else {
+            struct stat st;
+            if (stat(real, &st) != 0 || !S_ISDIR(st.st_mode)) return;
+        }
+    }
     if (g_has_scan) pthread_join(g_scan_thread, NULL);
     g_scanning = 1;
     pthread_mutex_lock(&g_lock);
@@ -863,4 +930,21 @@ void pkg_scan_dir(const char *path)
 void pkg_scan(void)
 {
     pkg_scan_dir(NULL);
+}
+
+int pkg_stream_path(int id, const char *token, char *out, size_t n)
+{
+    int ok = 0;
+    pthread_mutex_lock(&g_lock);
+    const job_t *j = find_locked(id);
+    if (j && (j->state == P_WAITING || j->state == P_INSTALLING) && smb_is_path(j->path)) {
+        char want[32];
+        snprintf(want, sizeof(want), "%llx", (unsigned long long)(j->time ^ (j->id * 0x9e3779b9ULL)));
+        if (!strcmp(want, token)) {
+            snprintf(out, n, "%s", j->path);
+            ok = 1;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return ok;
 }
