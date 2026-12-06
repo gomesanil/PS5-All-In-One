@@ -487,7 +487,7 @@ static void api_pkg(int fd, const char *method, const char *rest, const char *bo
         char *buf = malloc((size_t)sz);
         size_t got = buf ? fread(buf, 1, (size_t)sz, f) : 0;
         fclose(f);
-        if (buf && got == (size_t)sz) respond(fd, 200, "image/png", "Cache-Control: public, max-age=86400\r\n", buf, got);
+        if (buf && got == (size_t)sz) respond(fd, 200, "image/png", "Cache-Control: public, max-age=604800, immutable\r\n", buf, got);
         else respond(fd, 500, "text/plain", NULL, "read failed", 11);
         free(buf);
     } else if (!strcmp(method, "DELETE")) {

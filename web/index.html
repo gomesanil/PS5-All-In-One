@@ -742,7 +742,7 @@ footer .support-foot { color: var(--support-foot); }
     <div class="card">
       <h2 data-t="pkg_found"></h2>
       <div class="row" style="margin-bottom:10px">
-        <button class="btn small" id="pkg-scan" data-t="pkg_scan"></button>
+        <button class="btn small" id="pkg-scan" style="display:inline-flex;align-items:center;gap:6px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg><span data-t="pkg_scan"></span></button>
         <button class="btn small" id="pkg-scan-dir" data-t="pkg_scan_dir"></button>
         <button class="btn small" id="pkg-other" data-t="pkg_other"></button></div>
       <div class="pkg-toolbar">
@@ -846,7 +846,7 @@ const I18N = {
     limit: "Speed limit", no_limit: "No limit", fav_add: "Add to favourites", fav_remove: "Remove from favourites",
     page_error: "This link opens a web page, not the file.",
     tab_pkg: "Install PKG", install: "Install", pkg_installs: "Installations", no_installs: "Nothing installed from here yet.",
-    pkg_found: "PKGs on the PS5 and drives", pkg_scan: "Search again", pkg_other: "Choose another file", pkg_scanning: "Searching…", pkg_space: "To save space, you can delete the PKG of games that are already installed. The game stays installed.", pkg_delete: "Delete PKG",
+    pkg_found: "PKGs on the PS5 and drives", pkg_scan: "Rescan", pkg_other: "Choose another file", pkg_scanning: "Searching…", pkg_space: "To save space, you can delete the PKG of games that are already installed. The game stays installed.", pkg_delete: "Delete PKG",
     no_found: "No PKG found. Copy one to the PS5 or a drive, or download it.", pkg_kind_game: "game", pkg_kind_update: "update", pkg_kind_dlc: "DLC",
     pkg_waiting: "in line", pkg_installing: "installing", pkg_done: "installed", pkg_failed: "not installed", pkg_unknown: "unknown",
     pkg_take_off: "Take off the list", pkg_again: "Install again",
@@ -961,7 +961,7 @@ const I18N = {
     limit: "Limite de velocidade", no_limit: "Sem limite", fav_add: "Favoritar pasta", fav_remove: "Tirar das favoritas",
     page_error: "Este link abre uma página, não o arquivo.",
     tab_pkg: "Instalar PKG", install: "Instalar", pkg_installs: "Instalações", no_installs: "Nada foi instalado por aqui ainda.",
-    pkg_found: "PKGs no PS5 e nos HDs", pkg_scan: "Procurar de novo", pkg_other: "Escolher outro arquivo", pkg_scanning: "Procurando…", pkg_space: "Para economizar espaço, você pode excluir o PKG de jogos já instalados. O jogo continua instalado.", pkg_delete: "Excluir PKG",
+    pkg_found: "PKGs no PS5 e nos HDs", pkg_scan: "Reescanear", pkg_other: "Escolher outro arquivo", pkg_scanning: "Procurando…", pkg_space: "Para economizar espaço, você pode excluir o PKG de jogos já instalados. O jogo continua instalado.", pkg_delete: "Excluir PKG",
     no_found: "Nenhum PKG encontrado. Copie um para o PS5 ou para um HD, ou baixe.", pkg_kind_game: "jogo", pkg_kind_update: "atualização", pkg_kind_dlc: "DLC",
     pkg_waiting: "na fila", pkg_installing: "instalando", pkg_done: "instalado", pkg_failed: "não instalado", pkg_unknown: "sem resposta",
     pkg_take_off: "Tirar da lista", pkg_again: "Instalar de novo",
@@ -1076,7 +1076,7 @@ const I18N = {
     limit: "Límite de velocidad", no_limit: "Sin límite", fav_add: "Añadir a favoritos", fav_remove: "Quitar de favoritos",
     page_error: "Este enlace abre una página web, no el archivo.",
     tab_pkg: "Instalar PKG", install: "Instalar", pkg_installs: "Instalaciones", no_installs: "Aún no se instaló nada desde aquí.",
-    pkg_found: "PKG en la PS5 y en las unidades", pkg_scan: "Buscar de nuevo", pkg_other: "Elegir otro archivo", pkg_scanning: "Buscando…", pkg_space: "Para ahorrar espacio, puedes borrar el PKG de los juegos ya instalados. El juego sigue instalado.", pkg_delete: "Borrar PKG",
+    pkg_found: "PKG en la PS5 y en las unidades", pkg_scan: "Reescanear", pkg_other: "Elegir otro archivo", pkg_scanning: "Buscando…", pkg_space: "Para ahorrar espacio, puedes borrar el PKG de los juegos ya instalados. El juego sigue instalado.", pkg_delete: "Borrar PKG",
     no_found: "No se encontró ningún PKG. Copia uno a la PS5 o a una unidad, o descárgalo.", pkg_kind_game: "juego", pkg_kind_update: "actualización", pkg_kind_dlc: "DLC",
     pkg_waiting: "en cola", pkg_installing: "instalando", pkg_done: "instalado", pkg_failed: "no instalado", pkg_unknown: "desconocido",
     pkg_take_off: "Quitar de la lista", pkg_again: "Instalar de nuevo",
@@ -1191,7 +1191,7 @@ const I18N = {
     limit: "Limite de vitesse", no_limit: "Sans limite", fav_add: "Ajouter aux favoris", fav_remove: "Retirer des favoris",
     page_error: "Ce lien ouvre une page web, pas le fichier.",
     tab_pkg: "Installer un PKG", install: "Installer", pkg_installs: "Installations", no_installs: "Rien n'a encore été installé d'ici.",
-    pkg_found: "PKG sur la PS5 et les disques", pkg_scan: "Chercher à nouveau", pkg_other: "Choisir un autre fichier", pkg_scanning: "Recherche…", pkg_space: "Pour gagner de la place, vous pouvez supprimer le PKG des jeux déjà installés. Le jeu reste installé.", pkg_delete: "Supprimer le PKG",
+    pkg_found: "PKG sur la PS5 et les disques", pkg_scan: "Rescanner", pkg_other: "Choisir un autre fichier", pkg_scanning: "Recherche…", pkg_space: "Pour gagner de la place, vous pouvez supprimer le PKG des jeux déjà installés. Le jeu reste installé.", pkg_delete: "Supprimer le PKG",
     no_found: "Aucun PKG trouvé. Copiez-en un sur la PS5 ou un disque, ou téléchargez-le.", pkg_kind_game: "jeu", pkg_kind_update: "mise à jour", pkg_kind_dlc: "DLC",
     pkg_waiting: "en attente", pkg_installing: "installation", pkg_done: "installé", pkg_failed: "non installé", pkg_unknown: "inconnu",
     pkg_take_off: "Retirer de la liste", pkg_again: "Réinstaller",
@@ -1306,7 +1306,7 @@ const I18N = {
     limit: "Geschwindigkeitslimit", no_limit: "Kein Limit", fav_add: "Zu Favoriten hinzufügen", fav_remove: "Aus Favoriten entfernen",
     page_error: "Dieser Link öffnet eine Webseite, nicht die Datei.",
     tab_pkg: "PKG installieren", install: "Installieren", pkg_installs: "Installationen", no_installs: "Von hier wurde noch nichts installiert.",
-    pkg_found: "PKG auf der PS5 und den Laufwerken", pkg_scan: "Erneut suchen", pkg_other: "Andere Datei wählen", pkg_scanning: "Suche…", pkg_space: "Um Platz zu sparen, kannst du das PKG bereits installierter Spiele löschen. Das Spiel bleibt installiert.", pkg_delete: "PKG löschen",
+    pkg_found: "PKG auf der PS5 und den Laufwerken", pkg_scan: "Neu scannen", pkg_other: "Andere Datei wählen", pkg_scanning: "Suche…", pkg_space: "Um Platz zu sparen, kannst du das PKG bereits installierter Spiele löschen. Das Spiel bleibt installiert.", pkg_delete: "PKG löschen",
     no_found: "Kein PKG gefunden. Kopiere eins auf die PS5 oder ein Laufwerk, oder lade es herunter.", pkg_kind_game: "Spiel", pkg_kind_update: "Update", pkg_kind_dlc: "DLC",
     pkg_waiting: "wartet", pkg_installing: "wird installiert", pkg_done: "installiert", pkg_failed: "nicht installiert", pkg_unknown: "unbekannt",
     pkg_take_off: "Aus der Liste entfernen", pkg_again: "Erneut installieren",
@@ -1421,7 +1421,7 @@ const I18N = {
     limit: "Ограничение скорости", no_limit: "Без лимита", fav_add: "Добавить в избранное", fav_remove: "Убрать из избранного",
     page_error: "Эта ссылка открывает веб-страницу, а не файл.",
     tab_pkg: "Установить PKG", install: "Установить", pkg_installs: "Установки", no_installs: "Отсюда ещё ничего не устанавливали.",
-    pkg_found: "PKG на PS5 и дисках", pkg_scan: "Искать снова", pkg_other: "Выбрать другой файл", pkg_scanning: "Поиск…", pkg_space: "Чтобы сэкономить место, можно удалить PKG уже установленных игр. Игра останется установленной.", pkg_delete: "Удалить PKG",
+    pkg_found: "PKG на PS5 и дисках", pkg_scan: "Пересканировать", pkg_other: "Выбрать другой файл", pkg_scanning: "Поиск…", pkg_space: "Чтобы сэкономить место, можно удалить PKG уже установленных игр. Игра останется установленной.", pkg_delete: "Удалить PKG",
     no_found: "PKG не найдены. Скопируйте файл на PS5 или диск, или скачайте его.", pkg_kind_game: "игра", pkg_kind_update: "обновление", pkg_kind_dlc: "DLC",
     pkg_waiting: "в очереди", pkg_installing: "устанавливается", pkg_done: "установлено", pkg_failed: "не установлено", pkg_unknown: "неизвестно",
     pkg_take_off: "Убрать из списка", pkg_again: "Установить снова",
@@ -1536,7 +1536,7 @@ const I18N = {
     limit: "速度制限", no_limit: "制限なし", fav_add: "お気に入りに追加", fav_remove: "お気に入りから削除",
     page_error: "このリンクはファイルではなくウェブページを開きます。",
     tab_pkg: "PKG をインストール", install: "インストール", pkg_installs: "インストール", no_installs: "ここからはまだ何もインストールしていません。",
-    pkg_found: "PS5 とドライブ上の PKG", pkg_scan: "再検索", pkg_other: "別のファイルを選ぶ", pkg_scanning: "検索中…", pkg_space: "容量を節約するため、インストール済みゲームの PKG は削除できます。ゲームはインストールされたままです。", pkg_delete: "PKG を削除",
+    pkg_found: "PS5 とドライブ上の PKG", pkg_scan: "再スキャン", pkg_other: "別のファイルを選ぶ", pkg_scanning: "検索中…", pkg_space: "容量を節約するため、インストール済みゲームの PKG は削除できます。ゲームはインストールされたままです。", pkg_delete: "PKG を削除",
     no_found: "PKG が見つかりません。PS5 かドライブにコピーするか、ダウンロードしてください。", pkg_kind_game: "ゲーム", pkg_kind_update: "アップデート", pkg_kind_dlc: "DLC",
     pkg_waiting: "待機中", pkg_installing: "インストール中", pkg_done: "インストール済み", pkg_failed: "インストール失敗", pkg_unknown: "不明",
     pkg_take_off: "リストから削除", pkg_again: "再インストール",
@@ -2595,15 +2595,55 @@ function groupPkgs(list) {
   });
   return groups;
 }
+const iconBlobUrls = {};
+let iconDbPromise = null;
+function openIconDb() {
+  if (iconDbPromise) return iconDbPromise;
+  if (!window.indexedDB) return (iconDbPromise = Promise.resolve(null));
+  iconDbPromise = new Promise(function (resolve) {
+    try {
+      const req = indexedDB.open("ps5dm_icons", 1);
+      req.onupgradeneeded = function () { if (!req.result.objectStoreNames.contains("icons")) req.result.createObjectStore("icons"); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { resolve(null); };
+    } catch (e) { resolve(null); }
+  });
+  return iconDbPromise;
+}
+function loadPkgIcon(img, titleId) {
+  if (!titleId) return;
+  if (iconBlobUrls[titleId]) { img.src = iconBlobUrls[titleId]; return; }
+  const url = "/api/pkg/icon/" + encodeURIComponent(titleId) + ".png";
+  openIconDb().then(function (db) {
+    if (!db) { img.src = url; return; }
+    try {
+      const tx = db.transaction("icons", "readonly"), req = tx.objectStore("icons").get(titleId);
+      req.onsuccess = function () {
+        if (req.result instanceof Blob) {
+          iconBlobUrls[titleId] = URL.createObjectURL(req.result);
+          img.src = iconBlobUrls[titleId];
+          return;
+        }
+        fetch(url).then(function (r) { return r.ok ? r.blob() : null; }).then(function (blob) {
+          if (!blob) return;
+          iconBlobUrls[titleId] = URL.createObjectURL(blob);
+          img.src = iconBlobUrls[titleId];
+          try { db.transaction("icons", "readwrite").objectStore("icons").put(blob, titleId); } catch (e) {}
+        }).catch(function () { img.src = url; });
+      };
+      req.onerror = function () { img.src = url; };
+    } catch (e) { img.src = url; }
+  });
+}
 function openPkgGroup(g, busy, installed) {
   const box = el("div");
   const head = el("div", "row");
   head.style.gap = "12px"; head.style.alignItems = "center";
   if (g.hasIcon && g.title_id) {
     const img = document.createElement("img");
-    img.src = "/api/pkg/icon/" + encodeURIComponent(g.title_id) + ".png";
     img.alt = g.name;
     img.style.width = "64px"; img.style.height = "64px"; img.style.borderRadius = "10px"; img.style.objectFit = "cover";
+    loadPkgIcon(img, g.title_id);
     head.appendChild(img);
   }
   const meta = el("div");
@@ -2707,9 +2747,9 @@ function renderPkg() {
       cov.onclick = function () { openPkgGroup(g, busy, installed); };
       if (g.hasIcon && g.title_id) {
         const img = document.createElement("img");
-        img.src = "/api/pkg/icon/" + encodeURIComponent(g.title_id) + ".png";
         img.alt = g.name;
         img.loading = "lazy";
+        loadPkgIcon(img, g.title_id);
         cov.appendChild(img);
       } else {
         const emp = el("div", "pkg-cover-empty");
