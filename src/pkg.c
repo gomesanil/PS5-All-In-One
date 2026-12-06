@@ -139,12 +139,28 @@ static void read_sfo(const unsigned char *s, size_t n, pkg_info_t *info, char *c
     }
 }
 
-/* param.json, the PS5's. The name is inside one of its languages, so it is looked for as text. */
+/* param.json, the PS5's. Prefer English/Portuguese over the first alphabetical language (often ar-AE). */
 static void read_param_json(const char *s, pkg_info_t *info)
 {
-    const char *p = strchr(s, '{'), *name = strstr(s, "\"titleName\"");
+    const char *p = strchr(s, '{');
     if (!p) return;
-    if (name && (name = strchr(name + 11, '"')) != NULL) json_str_at(name, info->name, sizeof(info->name));
+    const char *loc = json_get(p, "localizedParameters");
+    if (loc) {
+        static const char *const langs[] = { "en-US", "en-GB", "pt-BR", "en", NULL };
+        char def_lang[16] = "";
+        for (int i = 0; langs[i] && !info->name[0]; i++) {
+            const char *sub = json_get(loc, langs[i]);
+            if (sub) json_str(sub, "titleName", info->name, sizeof(info->name));
+        }
+        if (!info->name[0] && json_str(loc, "defaultLanguage", def_lang, sizeof(def_lang))) {
+            const char *sub = json_get(loc, def_lang);
+            if (sub) json_str(sub, "titleName", info->name, sizeof(info->name));
+        }
+    }
+    if (!info->name[0]) {
+        const char *name = strstr(s, "\"titleName\"");
+        if (name && (name = strchr(name + 11, '"')) != NULL) json_str_at(name, info->name, sizeof(info->name));
+    }
     json_str(p, "titleId", info->title_id, sizeof(info->title_id));
     json_str(p, "contentVersion", info->version, sizeof(info->version));
 }
@@ -445,6 +461,22 @@ static int installer_poll(const char *content_id, progress_t *p)
 
 /* ---------- the queue ---------- */
 
+static int is_title_installed(const char *title_id)
+{
+#ifdef __PROSPERO__
+    char p[64];
+    struct stat st;
+    if (!valid_title_id(title_id)) return 0;
+    snprintf(p, sizeof(p), "/user/app/%s", title_id);
+    if (stat(p, &st) == 0) return 1;
+    snprintf(p, sizeof(p), "/user/appmeta/%s", title_id);
+    if (stat(p, &st) == 0) return 1;
+#else
+    (void)title_id;
+#endif
+    return 0;
+}
+
 static void info_json(jb_t *b, const char *path, const pkg_info_t *i)
 {
     jb_printf(b, "\"path\":");
@@ -458,8 +490,9 @@ static void info_json(jb_t *b, const char *path, const pkg_info_t *i)
     jb_printf(b, ",\"version\":");
     jb_str(b, i->version);
     char icon_p[FS_PATH_MAX];
-    jb_printf(b, ",\"kind\":\"%s\",\"size\":%lld,\"has_icon\":%s", i->kind, i->size,
-              pkg_icon_file(i->title_id, icon_p, sizeof(icon_p)) ? "true" : "false");
+    jb_printf(b, ",\"kind\":\"%s\",\"size\":%lld,\"has_icon\":%s,\"installed\":%s", i->kind, i->size,
+              pkg_icon_file(i->title_id, icon_p, sizeof(icon_p)) ? "true" : "false",
+              is_title_installed(i->title_id) ? "true" : "false");
 }
 
 /* Free bytes where games are installed: the console's own storage. -1 when it is not known. */

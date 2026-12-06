@@ -74,7 +74,7 @@ static void make_ps5(const char *path)
 {
     static unsigned char f[0x2000];
     const char *json = "{\"titleId\":\"PPSA00001\",\"contentVersion\":\"01.002.000\",\"applicationDrmType\":\"standard\","
-                       "\"localizedParameters\":{\"en-US\":{\"titleName\":\"My \\\"PS5\\\" Game\"}}}";
+                       "\"localizedParameters\":{\"ar-AE\":{\"titleName\":\"Arabic Title\"},\"en-US\":{\"titleName\":\"My \\\"PS5\\\" Game\"}}}";
     memset(f, 0, sizeof(f));
     memcpy(f, "\x7f" "FIH", 4);
     le(f + 0x58, 0x1000, 4);

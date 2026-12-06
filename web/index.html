@@ -527,6 +527,10 @@ footer .support-foot { color: var(--support-foot); }
 .pkg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 .pkg-card { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s, transform .15s; }
 .pkg-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.pkg-card.is-installed { opacity: .82; border-color: rgba(22,163,74,.45); }
+.pkg-card.is-installed .pkg-cover img { filter: grayscale(35%) brightness(.6); }
+.pkg-card.is-installed .pkg-cover-empty { opacity: .6; }
+.pkg-dlc-of { font-size: .76em; color: var(--accent); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pkg-cover { position: relative; aspect-ratio: 1 / 1; background: linear-gradient(135deg, rgba(46,125,242,.18), rgba(46,125,242,.04)); overflow: hidden; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .pkg-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pkg-cover-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: .82em; padding: 12px; text-align: center; }
@@ -731,7 +735,7 @@ footer .support-foot { color: var(--support-foot); }
   </section>
 
   <section id="page-pkg" hidden>
-    <div class="card">
+    <div class="card" id="pkg-installs-card" hidden>
       <h2 data-t="pkg_installs"></h2>
       <div id="pkg-installs"></div>
     </div>
@@ -743,6 +747,11 @@ footer .support-foot { color: var(--support-foot); }
         <button class="btn small" id="pkg-other" data-t="pkg_other"></button></div>
       <div class="pkg-toolbar">
         <input type="search" id="pkg-q">
+        <select id="pkg-type">
+          <option value="games" data-t="pkg_type_games"></option>
+          <option value="apps" data-t="pkg_type_apps"></option>
+          <option value="all" data-t="pkg_type_all"></option>
+        </select>
         <select id="pkg-src">
           <option value="" data-t="pkg_src_all"></option>
           <option value="local" data-t="pkg_src_local"></option>
@@ -895,6 +904,8 @@ const I18N = {
     pkg_summary: "{titles} title(s) · {pkgs} package(s) · {free} free",
     pkg_base_badge: "Base", pkg_dlc_badge: "{n} DLC",
     pkg_install_all: "Install all ({n})", pkg_details: "Details",
+    pkg_type_games: "Games & DLCs", pkg_type_apps: "Apps / Homebrew", pkg_type_all: "All types",
+    pkg_dlc_for: "DLC for: {game}",
     pkg_install_sel: "Install selected ({n})",
     pkg_delete_after: "Delete PKG after installation succeeds",
     catch_tried: "{n} candidate link(s) checked",
@@ -1008,6 +1019,8 @@ const I18N = {
     pkg_summary: "{titles} título(s) · {pkgs} pacote(s) · {free} livres",
     pkg_base_badge: "Base", pkg_dlc_badge: "{n} DLC",
     pkg_install_all: "Instalar tudo ({n})", pkg_details: "Detalhes",
+    pkg_type_games: "Jogos e DLCs", pkg_type_apps: "Apps / Homebrew", pkg_type_all: "Todos os tipos",
+    pkg_dlc_for: "DLC de: {game}",
     pkg_install_sel: "Instalar selecionados ({n})",
     pkg_delete_after: "Apagar PKG após instalar com sucesso",
     catch_tried: "{n} link(s) candidato(s) verificado(s)",
@@ -1121,6 +1134,8 @@ const I18N = {
     pkg_summary: "{titles} título(s) · {pkgs} paquete(s) · {free} libres",
     pkg_base_badge: "Base", pkg_dlc_badge: "{n} DLC",
     pkg_install_all: "Instalar todo ({n})", pkg_details: "Detalles",
+    pkg_type_games: "Juegos y DLCs", pkg_type_apps: "Apps / Homebrew", pkg_type_all: "Todos los tipos",
+    pkg_dlc_for: "DLC de: {game}",
     pkg_install_sel: "Instalar seleccionados ({n})",
     pkg_delete_after: "Borrar PKG tras instalar correctamente",
     catch_tried: "{n} enlace(s) candidato(s) comprobado(s)",
@@ -1234,6 +1249,8 @@ const I18N = {
     pkg_summary: "{titles} titre(s) · {pkgs} paquet(s) · {free} libres",
     pkg_base_badge: "Base", pkg_dlc_badge: "{n} DLC",
     pkg_install_all: "Tout installer ({n})", pkg_details: "Détails",
+    pkg_type_games: "Jeux et DLC", pkg_type_apps: "Apps / Homebrew", pkg_type_all: "Tous les types",
+    pkg_dlc_for: "DLC pour : {game}",
     pkg_install_sel: "Installer la sélection ({n})",
     pkg_delete_after: "Supprimer le PKG après installation réussie",
     catch_tried: "{n} lien(s) candidat(s) testé(s)",
@@ -1347,6 +1364,8 @@ const I18N = {
     pkg_summary: "{titles} Titel · {pkgs} Paket(e) · {free} frei",
     pkg_base_badge: "Basis", pkg_dlc_badge: "{n} DLC",
     pkg_install_all: "Alle installieren ({n})", pkg_details: "Details",
+    pkg_type_games: "Spiele & DLCs", pkg_type_apps: "Apps / Homebrew", pkg_type_all: "Alle Typen",
+    pkg_dlc_for: "DLC für: {game}",
     pkg_install_sel: "Auswahl installieren ({n})",
     pkg_delete_after: "PKG nach erfolgreicher Installation löschen",
     catch_tried: "{n} mögliche Link(s) geprüft",
@@ -1460,6 +1479,8 @@ const I18N = {
     pkg_summary: "Игр: {titles} · Пакетов: {pkgs} · Свободно: {free}",
     pkg_base_badge: "База", pkg_dlc_badge: "{n} DLC",
     pkg_install_all: "Установить все ({n})", pkg_details: "Подробнее",
+    pkg_type_games: "Игры и DLC", pkg_type_apps: "Приложения", pkg_type_all: "Все типы",
+    pkg_dlc_for: "DLC для: {game}",
     pkg_install_sel: "Установить выбранные ({n})",
     pkg_delete_after: "Удалить PKG после успешной установки",
     catch_tried: "Проверено ссылок: {n}",
@@ -1573,6 +1594,8 @@ const I18N = {
     pkg_summary: "{titles} タイトル · {pkgs} パッケージ · 空き {free}",
     pkg_base_badge: "本体", pkg_dlc_badge: "{n} DLC",
     pkg_install_all: "すべてインストール ({n})", pkg_details: "詳細",
+    pkg_type_games: "ゲーム・DLC", pkg_type_apps: "アプリ / Homebrew", pkg_type_all: "すべて",
+    pkg_dlc_for: "対象ゲーム: {game}",
     pkg_install_sel: "選択したものをインストール ({n})",
     pkg_delete_after: "インストール成功後に PKG を削除",
     catch_tried: "{n} 件の候補リンクを確認済み",
@@ -2538,9 +2561,12 @@ function pkgSource(path) {
   return { type: "local", label: t("pkg_src_local") };
 }
 function pkgKindRank(k) { return k === "game" ? 0 : k === "update" ? 1 : 2; }
+function isGameTitle(tid) { return /^(PPSA|CUSA)/i.test(tid || ""); }
 function groupPkgs(list) {
-  const map = {}, groups = [];
+  const map = {}, groups = [], gameNames = {};
+  pkgData.installs.forEach(function (p) { if (p.title_id && p.kind === "game" && p.name) gameNames[p.title_id] = p.name; });
   list.forEach(function (p) {
+    if (p.title_id && p.kind === "game" && p.name) gameNames[p.title_id] = p.name;
     const key = p.title_id || p.path;
     if (!map[key]) {
       map[key] = { key: key, title_id: p.title_id || "", items: [], size: 0, hasBase: false, updateVer: "", dlcCount: 0, hasIcon: false, sources: {} };
@@ -2560,6 +2586,9 @@ function groupPkgs(list) {
     g.items.sort(function (a, b) { return pkgKindRank(a.kind) - pkgKindRank(b.kind) || (a.name || "").localeCompare(b.name || ""); });
     const base = g.items.find(function (x) { return x.kind === "game" && x.name; }) || g.items.find(function (x) { return !!x.name; });
     g.name = base ? base.name : baseName(g.items[0].path);
+    g.isGame = isGameTitle(g.title_id);
+    g.dlcOnly = !g.hasBase && g.dlcCount > 0;
+    g.parentGame = g.dlcOnly ? (gameNames[g.title_id] || g.title_id || "") : "";
     g.sourceLabels = Object.keys(g.sources);
     g.sourceTypes = {};
     g.sourceLabels.forEach(function (l) { g.sourceTypes[g.sources[l]] = true; });
@@ -2587,10 +2616,10 @@ function openPkgGroup(g, busy, installed) {
     const nm = el("div", "name", p.name || baseName(p.path));
     nm.appendChild(el("span", "badge " + (installed[p.path] ? "done" : "waiting"), t("pkg_kind_" + p.kind)));
     if (p.version) nm.appendChild(el("span", "badge", "v" + p.version));
-    if (installed[p.path]) nm.appendChild(el("span", "badge done", t("pkg_done")));
+    if (installed[p.path] || p.installed) nm.appendChild(el("span", "badge done", t("pkg_done")));
     item.appendChild(nm);
-    item.appendChild(el("p", "hint", [fmtBytes(p.size), pkgSource(p.path).label, p.path].filter(Boolean).join(" · ")));
-    const room = installed[p.path] || busy[p.path] ? null : pkgRoom(p);
+    item.appendChild(el("p", "hint", [fmtBytes(p.size), pkgSource(p.path).label, baseName(p.path)].filter(Boolean).join(" · ")));
+    const room = (installed[p.path] || p.installed || busy[p.path]) ? null : pkgRoom(p);
     if (room && !room.fits) item.appendChild(el("p", "msg bad", room.text));
     const a = el("div", "actions");
     const go = actionBtn(t("install"), function () {
@@ -2616,9 +2645,9 @@ function openPkgGroup(g, busy, installed) {
   modal({ title: g.name, node: box, yes: t("ok"), no: null });
 }
 function renderPkg() {
-  const jobs = $("pkg-installs"), found = $("pkg-found"), sum = $("pkg-summary");
+  const jobsCard = $("pkg-installs-card"), jobs = $("pkg-installs"), found = $("pkg-found"), sum = $("pkg-summary");
   jobs.innerHTML = ""; found.innerHTML = "";
-  if (!pkgData.installs.length) jobs.appendChild(el("p", "empty", t("no_installs")));
+  jobsCard.hidden = !pkgData.installs.length;
   const busy = {}, installed = {}, there = {};
   pkgData.found.forEach(function (p) { there[p.path] = true; });
   pkgData.installs.forEach(function (p) {
@@ -2648,9 +2677,12 @@ function renderPkg() {
   $("pkg-scan").disabled = pkgData.scanning;
   $("pkg-scan-dir").disabled = pkgData.scanning;
   const q = ($("pkg-q").value || "").trim().toLowerCase();
+  const typeF = $("pkg-type").value || "games";
   const srcF = $("pkg-src").value;
   const sortBy = $("pkg-sort").value || "name";
   let groups = groupPkgs(pkgData.found).filter(function (g) {
+    if (typeF === "games" && !g.isGame) return false;
+    if (typeF === "apps" && g.isGame) return false;
     if (srcF && !g.sourceTypes[srcF]) return false;
     if (!q) return true;
     return (g.name + " " + g.title_id + " " + g.items.map(function (x) { return x.path; }).join(" ")).toLowerCase().indexOf(q) >= 0;
@@ -2686,10 +2718,12 @@ function renderPkg() {
         cov.appendChild(emp);
       }
       const topB = el("div", "pkg-top-badges");
-      const allDone = g.items.every(function (p) { return installed[p.path]; });
+      const allDone = g.items.every(function (p) { return installed[p.path] || p.installed; });
       const anyBusy = g.items.some(function (p) { return busy[p.path]; });
-      if (allDone) topB.appendChild(el("span", "pkg-pill ok", t("pkg_done")));
-      else if (anyBusy) topB.appendChild(el("span", "pkg-pill base", t("pkg_installing")));
+      if (allDone) {
+        card.classList.add("is-installed");
+        topB.appendChild(el("span", "pkg-pill ok", t("pkg_done")));
+      } else if (anyBusy) topB.appendChild(el("span", "pkg-pill base", t("pkg_installing")));
       else topB.appendChild(el("span", "", ""));
       if (g.sourceLabels.length) topB.appendChild(el("span", "pkg-pill", g.sourceLabels.join(" · ")));
       cov.appendChild(topB);
@@ -2715,12 +2749,13 @@ function renderPkg() {
       title.onclick = function () { openPkgGroup(g, busy, installed); };
       head.appendChild(title);
       body.appendChild(head);
+      if (g.dlcOnly && g.parentGame) body.appendChild(el("div", "pkg-dlc-of", t("pkg_dlc_for", { game: g.parentGame })));
       const meta = el("div", "pkg-card-meta");
       meta.appendChild(el("span", "", g.title_id || "PKG"));
       meta.appendChild(el("span", "", fmtBytes(g.size)));
       body.appendChild(meta);
       const actions = el("div", "pkg-card-actions");
-      const instPaths = g.items.filter(function (p) { return !busy[p.path] && !installed[p.path]; }).map(function (p) { return p.path; });
+      const instPaths = g.items.filter(function (p) { return !busy[p.path] && !installed[p.path] && !p.installed; }).map(function (p) { return p.path; });
       const goLabel = instPaths.length > 1 ? t("pkg_install_all", { n: instPaths.length }) : t("install");
       const go = actionBtn(goLabel, function () { installPkgs(instPaths.length ? instPaths : g.items.map(function (p) { return p.path; })); }, "primary");
       go.disabled = anyBusy;
@@ -2735,6 +2770,7 @@ function renderPkg() {
   updatePkgSelBar();
 }
 $("pkg-q").oninput = renderPkg;
+$("pkg-type").onchange = renderPkg;
 $("pkg-src").onchange = renderPkg;
 $("pkg-sort").onchange = renderPkg;
 $("pkg-scan").onclick = function () { scanPkg(); };
