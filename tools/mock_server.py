@@ -70,7 +70,7 @@ EXTRACTIONS = [
 ]
 HISTORY = [{"id": 1, "state": "done", "name": "store.pkg", "path": "/data/homebrew/store.pkg", "size": 48 * 1024 ** 2, "time": int(START)}]
 CATCH = None
-SETTINGS = {"limit": 0, "favorites": ["/data/games"], "torbox": False}
+SETTINGS = {"limit": 0, "concurrent": 1, "favorites": ["/data/games"], "torbox": False}
 TORBOX = []  # magnet links waiting for TorBox: adding, waiting (progress grows), then choose
 NEXT_ID = 4
 HISTORY_REV = 1
@@ -91,15 +91,21 @@ def tick():
                 HISTORY.insert(0, {"id": d["id"], "state": "done", "name": d["name"], "path": f"{d['dir'].rstrip('/')}/{d['name']}",
                                    "size": d["size"], "time": int(time.time())})
                 HISTORY_REV += 1
-        if d["state"] == "queued" and not any(x["state"] == "running" for x in DOWNLOADS):
+    running_cnt = sum(1 for x in DOWNLOADS if x["state"] == "running")
+    for d in DOWNLOADS:
+        if d["state"] == "queued" and running_cnt < SETTINGS.get("concurrent", 1):
             d["state"] = "running"
             d["size"] = d["size"] if d["size"] > 0 else 2 * GB
             d["name"] = d["name"] or "file.bin"
+            running_cnt += 1
     for i in INSTALLS:
         if i["state"] == "installing":
             i["got"] = min(i["total"], i["got"] + i["total"] // 10)
             if i["got"] == i["total"]:
                 i["state"] = "done"
+                if i.get("delete_after"):
+                    FOUND[:] = [f for f in FOUND if f["path"] != i["path"]]
+                    TREE.pop(i["path"], None)
     if not any(i["state"] == "installing" for i in INSTALLS):
         for i in reversed(INSTALLS):
             if i["state"] == "waiting":
@@ -109,6 +115,7 @@ def tick():
         CATCH.update(state="watching", left=120)
     elif CATCH and CATCH["state"] == "watching":
         CATCH["left"] -= 1
+        CATCH["tried"] = CATCH.get("tried", 0) + 1
         if CATCH["left"] < 112:
             CATCH.update(state="choose", files=[{"size": 2 * GB, "name": "game.part1.rar", "host": "cdn.example.org"},
                                                 {"size": 700 * 1024, "name": "installer.zip", "host": "ads.example.com"}])
@@ -204,12 +211,21 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/extractions":
                 return self.send(200, {"extractions": EXTRACTIONS})
             if u.path == "/api/pkg":
-                return self.send(200, {"installs": INSTALLS, "free": PKG_FREE, "margin": 512 * 1024 ** 2, "scanning": False, "scanned": SCANNED, "found": FOUND if SCANNED else []})
+                found_list = [f for f in FOUND if SCANNED is True or f["path"].startswith(str(SCANNED).rstrip("/") + "/")] if SCANNED else []
+                return self.send(200, {"installs": INSTALLS, "free": PKG_FREE, "margin": 512 * 1024 ** 2, "scanning": False, "scanned": bool(SCANNED), "found": found_list})
             if u.path == "/api/fs/roots":
                 return self.send(200, {"roots": roots()})
             if u.path == "/api/fs/list":
                 data = listing(q.get("path", [""])[0])
                 return self.send(200, data) if data else self.send(409, {"ok": False, "error": "folder outside the allowed drives"})
+            if u.path == "/api/fs/download":
+                p = q.get("path", [""])[0].rstrip("/")
+                entry = TREE.get(p)
+                if not entry or entry.get("dir"):
+                    return self.send(409, {"ok": False, "error": "file not found in the allowed drives"})
+                name = p.rsplit("/", 1)[1]
+                payload = f"mock content of {p}\n".encode()
+                return self.send(200, payload, "application/octet-stream", {"Content-Disposition": f'attachment; filename="{name}"'})
         self.send(404, "not found", "text/plain")
 
     def do_DELETE(self):
@@ -252,10 +268,11 @@ class H(BaseHTTPRequestHandler):
                 DOWNLOADS.append({"id": NEXT_ID, "name": "", "host": urlparse(b["url"]).hostname or "?", "dir": b.get("dir", "/data"),
                                   "state": "queued", "size": -1, "done": 0, "speed": 0, "avg": 0, "eta": -1,
                                   "conns": b.get("connections", 8), "active": 0, "accepted": 0, "refused": 0, "ranges": True,
+                                  "extract": bool(b.get("extract")),
                                   "insecure": bool(b.get("insecure")), "cert_error": False, "error": ""})
                 if "/f/" in b["url"]:
                     DOWNLOADS[-1].update(state="failed", page_error=True, error="the link opens a web page, not a file")
-                    CATCH = {"state": "opening", "download": NEXT_ID, "left": 0, "error": "", "host": DOWNLOADS[-1]["host"], "files": []}
+                    CATCH = {"state": "opening", "download": NEXT_ID, "left": 0, "tried": 0, "error": "", "host": DOWNLOADS[-1]["host"], "files": []}
                 NEXT_ID += 1
                 return self.send(200, {"ok": True, "id": NEXT_ID - 1})
             if len(parts) == 5 and parts[2] == "downloads":
@@ -267,6 +284,20 @@ class H(BaseHTTPRequestHandler):
                     d["state"], d["speed"], d["active"] = "paused", 0, 0
                 elif act in ("resume", "retry", "url"):
                     d["state"], d["error"], d["cert_error"], d["active"] = "queued", "", False, 4
+                elif act == "move":
+                    direction = b.get("dir", "")
+                    queued = [i for i, x in enumerate(DOWNLOADS) if x["state"] == "queued"]
+                    idx_q = next((k for k, idx in enumerate(queued) if DOWNLOADS[idx]["id"] == d["id"]), -1)
+                    if idx_q >= 0:
+                        if direction == "top" and idx_q > 0:
+                            item = DOWNLOADS.pop(queued[idx_q])
+                            DOWNLOADS.insert(queued[0], item)
+                        elif direction == "up" and idx_q > 0:
+                            a, c = queued[idx_q - 1], queued[idx_q]
+                            DOWNLOADS[a], DOWNLOADS[c] = DOWNLOADS[c], DOWNLOADS[a]
+                        elif direction == "down" and idx_q + 1 < len(queued):
+                            a, c = queued[idx_q], queued[idx_q + 1]
+                            DOWNLOADS[a], DOWNLOADS[c] = DOWNLOADS[c], DOWNLOADS[a]
                 return self.send(200, {"ok": True})
             if u.path == "/api/fs/mkdir":
                 p = b.get("path", "")
@@ -287,11 +318,14 @@ class H(BaseHTTPRequestHandler):
                        "current": paths[0].rsplit("/", 1)[1] if paths else "", "to": b.get("to", ""), "error": "", "paths": paths}
                 return self.send(200, {"ok": True})
             if u.path == "/api/fs/extract":
-                JOB = {"op": "extract", "state": "running", "count": 1, "total": 6 * GB, "done": 0, "current": b["path"].rsplit("/", 1)[1],
-                       "to": b.get("to", ""), "path": b["path"], "code": "", "error": "", "paths": []}
+                JOB = {"op": "extract", "state": "running", "count": 1, "queued": 0, "total": 6 * GB, "done": 0,
+                       "current": b["path"].rsplit("/", 1)[1], "to": b.get("to", ""), "path": b["path"], "code": "", "error": "", "paths": []}
                 return self.send(200, {"ok": True})
+            if u.path == "/api/fs/archive/list":
+                return self.send(200, {"entries": [{"name": "game/setup.pkg", "dir": False, "size": 4 * GB},
+                                                    {"name": "game/readme.txt", "dir": False, "size": 1024}], "truncated": False})
             if u.path == "/api/pkg/scan":
-                SCANNED = True
+                SCANNED = b.get("path") or True
                 return self.send(200, {"ok": True})
             if u.path == "/api/pkg/check":
                 known = next((f for f in FOUND if f["path"] == b["path"]), None)
@@ -305,10 +339,10 @@ class H(BaseHTTPRequestHandler):
                 if known["size"] + 512 * 1024 ** 2 > PKG_FREE:
                     return self.send(409, {"ok": False, "error": "not enough space on the PS5: needs %.2f GB, %.2f GB free" % (known["size"] / GB, PKG_FREE / GB)})
                 INSTALLS.insert(0, dict(known, id=max([i["id"] for i in INSTALLS] or [0]) + 1, state="waiting", time=int(time.time()), got=0,
-                                        total=0, code=0, error=""))
+                                        total=0, code=0, error="", delete_after=bool(b.get("delete"))))
                 return self.send(200, {"ok": True})
             if u.path == "/api/catch":
-                CATCH = {"state": "opening", "download": b["download"], "left": 0, "error": "", "host": "example.org", "files": []}
+                CATCH = {"state": "opening", "download": b["download"], "left": 0, "tried": 0, "error": "", "host": "example.org", "files": []}
                 return self.send(200, {"ok": True})
             if u.path == "/api/catch/cancel":
                 CATCH = None
@@ -341,7 +375,10 @@ class H(BaseHTTPRequestHandler):
                 TORBOX[:] = [x for x in TORBOX if x is not j]
                 return self.send(200, {"ok": True})
             if u.path == "/api/settings":
-                SETTINGS["limit"] = b["limit"]
+                if "limit" in b:
+                    SETTINGS["limit"] = b["limit"]
+                if "concurrent" in b:
+                    SETTINGS["concurrent"] = max(1, min(3, int(b["concurrent"])))
                 return self.send(200, {"ok": True})
             if u.path == "/api/favorites":
                 SETTINGS["favorites"] = [f for f in SETTINGS["favorites"] if f != b["path"]] + ([b["path"]] if b.get("on") else [])

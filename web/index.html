@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>PS5 Download Manager</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230070f3' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5'/%3E%3Cpath d='M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2'/%3E%3C/svg%3E">
 <style>
@@ -46,7 +47,7 @@
   --support-bg: rgba(244, 114, 182, .12);
   --support-bg-hover: rgba(244, 114, 182, .22);
   --support-line: rgba(244, 114, 182, .45);
-  color-scheme: dark;
+  color-scheme: only dark;
 }
 :root[data-theme="light"] {
   --bg-deep: #f1f5f9;
@@ -83,7 +84,7 @@
   --support-bg: rgba(236, 72, 153, .11);
   --support-bg-hover: rgba(236, 72, 153, .20);
   --support-line: rgba(219, 39, 119, .35);
-  color-scheme: light;
+  color-scheme: only light;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--bg-deep); }
@@ -366,6 +367,9 @@ select option { background: var(--opt-bg); color: var(--ink); }
   padding: 8px 4px 4px; margin: 0 -4px; border-radius: 12px;
 }
 .bar-actions .count { align-self: center; margin-right: 6px; color: var(--accent-ink); font-size: .92em; }
+.fs-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 4px 0 10px; }
+.fs-controls input { flex: 1; min-width: 180px; padding: 8px 12px; font-size: .9em; }
+.fs-controls select { width: auto; padding: 8px 12px; font-size: .88em; }
 .check.all { margin: 4px 0 10px 12px; }
 
 .list { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--list-bg); }
@@ -417,7 +421,7 @@ pre.log {
 @keyframes hz-pop { from { opacity: 0; transform: scale(.96) translateY(8px); } to { opacity: 1; transform: none; } }
 .modal h3 { margin: 0 0 12px; font-size: 1.12em; color: var(--title-ink); }
 .modal p { margin: 0 0 10px; color: var(--ink-dim); }
-.modal ul { margin: 8px 0 12px; padding-left: 20px; word-break: break-all; color: var(--badge-bad); }
+.modal ul { margin: 8px 0 12px; padding-left: 20px; word-break: break-all; color: var(--ink); }
 .modal .actions { justify-content: flex-end; }
 .picker { max-height: 40vh; overflow: auto; }
 
@@ -427,7 +431,7 @@ pre.log {
   border-color: rgba(56, 189, 248, .35);
 }
 .phone .qr {
-  flex: none; width: 148px; height: 148px; background: #fff;
+  flex: none; width: 148px; height: 148px; background: #fff; color-scheme: only light;
   border-radius: 16px; padding: 8px;
   box-shadow: 0 10px 30px rgba(0, 112, 243, .22), 0 0 0 4px rgba(56, 189, 248, .22);
 }
@@ -516,7 +520,7 @@ footer .support-foot { color: var(--support-foot); }
   <div class="head-inner">
     <div class="brand">
       <div class="logo" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
       </div>
       <div class="title-wrap">
         <h1>PS5 Download Manager<span class="ver" id="ver"></span></h1>
@@ -525,7 +529,7 @@ footer .support-foot { color: var(--support-foot); }
 
     <nav aria-label="Primary">
       <button id="tab-dl" class="sel" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg>
         <span data-t="tab_downloads"></span>
       </button>
       <button id="tab-fs" type="button">
@@ -572,15 +576,20 @@ footer .support-foot { color: var(--support-foot); }
           <textarea id="url" rows="1" spellcheck="false" autocomplete="off" placeholder="https://vik1ngf1le.online/f/xxxxxx"></textarea>
           <p class="hint" id="dup-warn" data-t="dup_warn" hidden></p>
           <label class="check" id="use-tb-row" hidden><input type="checkbox" id="use-tb"><span data-t="tb_use"></span></label>
+          <label class="check" id="auto-extract-row"><input type="checkbox" id="auto-extract"><span data-t="auto_extract"></span></label>
           <label data-t="folder"></label>
           <div class="row"><div class="folder grow" id="dl-folder"></div><button class="btn" id="pick-folder" data-t="choose"></button></div>
           <div class="favs" id="dl-favs"></div>
-          <div class="row" style="margin-top:6px">
-            <div class="grow">
+          <div class="row" style="margin-top:6px;align-items:flex-end">
+            <div class="grow" style="min-width:84px">
               <label for="conns" data-t="connections"></label>
               <select id="conns"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option selected>32</option><option>64</option></select>
             </div>
-            <div class="grow">
+            <div class="grow" style="min-width:96px">
+              <label for="concurrent" data-t="concurrent"></label>
+              <select id="concurrent"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select>
+            </div>
+            <div class="grow" style="flex:1.4;min-width:124px">
               <label for="limit" data-t="limit"></label>
               <select id="limit"></select>
             </div>
@@ -638,12 +647,22 @@ footer .support-foot { color: var(--support-foot); }
           <b class="count" id="fs-count"></b>
           <button class="btn small primary" id="fs-install"></button>
           <button class="btn small primary" id="fs-extract"></button>
+          <button class="btn small" id="fs-contents"></button>
+          <button class="btn small" id="fs-download"></button>
           <button class="btn small" id="fs-move"></button>
           <button class="btn small" id="fs-copy"></button>
           <button class="btn small" id="fs-rename"></button>
           <button class="btn small danger" id="fs-delete"></button>
           <button class="btn small" id="fs-none"></button>
         </div>
+      </div>
+      <div class="fs-controls" id="fs-controls">
+        <input type="text" id="fs-q" spellcheck="false" autocomplete="off">
+        <select id="fs-sort" aria-label="Sort">
+          <option value="name" data-t="sort_name"></option>
+          <option value="size" data-t="sort_size"></option>
+          <option value="date" data-t="sort_date"></option>
+        </select>
       </div>
       <label class="check all" id="fs-all-row"><input type="checkbox" id="fs-all"><span data-t="select_all"></span></label>
       <div class="list" id="fs-list"></div>
@@ -660,7 +679,12 @@ footer .support-foot { color: var(--support-foot); }
       <h2 data-t="pkg_found"></h2>
       <div class="row" style="margin-bottom:12px">
         <button class="btn small" id="pkg-scan" data-t="pkg_scan"></button>
+        <button class="btn small" id="pkg-scan-dir" data-t="pkg_scan_dir"></button>
         <button class="btn small" id="pkg-other" data-t="pkg_other"></button></div>
+      <div class="row" id="pkg-sel-bar" style="margin-bottom:12px" hidden>
+        <label class="check" style="margin:0"><input type="checkbox" id="pkg-all"><span data-t="select_all"></span></label>
+        <button class="btn small primary" id="pkg-install-sel" disabled></button>
+      </div>
       <p class="hint" style="margin:0 0 14px" data-t="pkg_space"></p>
       <div id="pkg-found"></div>
     </div>
@@ -782,6 +806,17 @@ const I18N = {
     added_many: "{ok} added to the list.",
     added_batch: "{ok} added, {fail} failed ({error})",
     dup_warn: "A file with this name is already in downloads or history.",
+    download_file: "Save to device", fs_filter: "Filter files…",
+    sort_name: "Sort: Name", sort_size: "Sort: Size", sort_date: "Sort: Date",
+    concurrent: "Simultaneous", move_top: "Prioritize", move_up: "Up", move_down: "Down",
+    view_contents: "Contents", extract_selected: "Extract selected",
+    archive_contents: "Contents of \"{name}\"", archive_truncated: "Showing the first 1000 files.",
+    job_queued: " (+{n} queued)",
+    auto_extract: "Extract automatically when finished",
+    pkg_scan_dir: "Search folder",
+    pkg_install_sel: "Install selected ({n})",
+    pkg_delete_after: "Delete PKG after installation succeeds",
+    catch_tried: "{n} candidate link(s) checked",
     lang_name: "English",
   },
   pt: {
@@ -875,6 +910,17 @@ const I18N = {
     added_many: "{ok} adicionados à lista.",
     added_batch: "{ok} adicionado(s), {fail} falhou ({error})",
     dup_warn: "Um arquivo com esse nome já está nos downloads ou no histórico.",
+    download_file: "Baixar no aparelho", fs_filter: "Filtrar arquivos…",
+    sort_name: "Ordem: Nome", sort_size: "Ordem: Tamanho", sort_date: "Ordem: Data",
+    concurrent: "Simultâneos", move_top: "Priorizar", move_up: "Subir", move_down: "Descer",
+    view_contents: "Ver conteúdo", extract_selected: "Extrair marcados",
+    archive_contents: "Conteúdo de \"{name}\"", archive_truncated: "Mostrando os primeiros 1000 arquivos.",
+    job_queued: " (+{n} na fila)",
+    auto_extract: "Extrair automaticamente ao terminar",
+    pkg_scan_dir: "Procurar em pasta",
+    pkg_install_sel: "Instalar selecionados ({n})",
+    pkg_delete_after: "Apagar PKG após instalar com sucesso",
+    catch_tried: "{n} link(s) candidato(s) verificado(s)",
     lang_name: "Português",
   },
   es: {
@@ -968,6 +1014,17 @@ const I18N = {
     added_many: "{ok} añadidos a la lista.",
     added_batch: "{ok} añadido(s), {fail} falló ({error})",
     dup_warn: "Un archivo con este nombre ya está en descargas o en el historial.",
+    download_file: "Guardar aquí", fs_filter: "Filtrar archivos…",
+    sort_name: "Orden: Nombre", sort_size: "Orden: Tamaño", sort_date: "Orden: Fecha",
+    concurrent: "Simultáneas", move_top: "Priorizar", move_up: "Subir", move_down: "Bajar",
+    view_contents: "Ver contenido", extract_selected: "Extraer marcados",
+    archive_contents: "Contenido de \"{name}\"", archive_truncated: "Mostrando los primeros 1000 archivos.",
+    job_queued: " (+{n} en cola)",
+    auto_extract: "Extraer automáticamente al terminar",
+    pkg_scan_dir: "Buscar en carpeta",
+    pkg_install_sel: "Instalar seleccionados ({n})",
+    pkg_delete_after: "Borrar PKG tras instalar correctamente",
+    catch_tried: "{n} enlace(s) candidato(s) comprobado(s)",
     lang_name: "Español",
   },
   fr: {
@@ -1061,6 +1118,17 @@ const I18N = {
     added_many: "{ok} ajoutés à la liste.",
     added_batch: "{ok} ajouté(s), {fail} échoué ({error})",
     dup_warn: "Un fichier avec ce nom est déjà dans les téléchargements ou l'historique.",
+    download_file: "Enregistrer ici", fs_filter: "Filtrer les fichiers…",
+    sort_name: "Tri : Nom", sort_size: "Tri : Taille", sort_date: "Tri : Date",
+    concurrent: "Simultanés", move_top: "Prioriser", move_up: "Monter", move_down: "Descendre",
+    view_contents: "Contenu", extract_selected: "Extraire la sélection",
+    archive_contents: "Contenu de \"{name}\"", archive_truncated: "Affichage des 1000 premiers fichiers.",
+    job_queued: " (+{n} en attente)",
+    auto_extract: "Extraire automatiquement à la fin",
+    pkg_scan_dir: "Chercher dans un dossier",
+    pkg_install_sel: "Installer la sélection ({n})",
+    pkg_delete_after: "Supprimer le PKG après installation réussie",
+    catch_tried: "{n} lien(s) candidat(s) testé(s)",
     lang_name: "Français",
   },
   de: {
@@ -1154,6 +1222,17 @@ const I18N = {
     added_many: "{ok} zur Liste hinzugefügt.",
     added_batch: "{ok} hinzugefügt, {fail} fehlgeschlagen ({error})",
     dup_warn: "Eine Datei mit diesem Namen ist bereits in den Downloads oder im Verlauf.",
+    download_file: "Hier speichern", fs_filter: "Dateien filtern…",
+    sort_name: "Sortierung: Name", sort_size: "Sortierung: Größe", sort_date: "Sortierung: Datum",
+    concurrent: "Gleichzeitig", move_top: "Priorisieren", move_up: "Hoch", move_down: "Runter",
+    view_contents: "Inhalt", extract_selected: "Markierte entpacken",
+    archive_contents: "Inhalt von \"{name}\"", archive_truncated: "Es werden die ersten 1000 Dateien angezeigt.",
+    job_queued: " (+{n} in Warteschlange)",
+    auto_extract: "Nach Abschluss automatisch entpacken",
+    pkg_scan_dir: "Ordner durchsuchen",
+    pkg_install_sel: "Auswahl installieren ({n})",
+    pkg_delete_after: "PKG nach erfolgreicher Installation löschen",
+    catch_tried: "{n} mögliche Link(s) geprüft",
     lang_name: "Deutsch",
   },
   ru: {
@@ -1247,6 +1326,17 @@ const I18N = {
     added_many: "Добавлено в список: {ok}.",
     added_batch: "Добавлено: {ok}, ошибок: {fail} ({error})",
     dup_warn: "Файл с таким именем уже есть в загрузках или истории.",
+    download_file: "Скачать себе", fs_filter: "Фильтр файлов…",
+    sort_name: "Сортировка: Имя", sort_size: "Сортировка: Размер", sort_date: "Сортировка: Дата",
+    concurrent: "Одновременно", move_top: "В начало", move_up: "Выше", move_down: "Ниже",
+    view_contents: "Содержимое", extract_selected: "Распаковать выбранные",
+    archive_contents: "Содержимое «{name}»", archive_truncated: "Показаны первые 1000 файлов.",
+    job_queued: " (+{n} в очереди)",
+    auto_extract: "Распаковать автоматически по завершении",
+    pkg_scan_dir: "Искать в папке",
+    pkg_install_sel: "Установить выбранные ({n})",
+    pkg_delete_after: "Удалить PKG после успешной установки",
+    catch_tried: "Проверено ссылок: {n}",
     lang_name: "Русский",
   },
   ja: {
@@ -1340,6 +1430,17 @@ const I18N = {
     added_many: "{ok} 件をリストに追加しました。",
     added_batch: "{ok} 件追加、{fail} 件失敗（{error}）",
     dup_warn: "この名前のファイルはすでにダウンロードまたは履歴にあります。",
+    download_file: "端末に保存", fs_filter: "ファイルを絞り込み…",
+    sort_name: "並び順: 名前", sort_size: "並び順: サイズ", sort_date: "並び順: 日時",
+    concurrent: "同時実行", move_top: "最優先", move_up: "上へ", move_down: "下へ",
+    view_contents: "中身を見る", extract_selected: "選択を展開",
+    archive_contents: "「{name}」の中身", archive_truncated: "最初の 1000 件を表示しています。",
+    job_queued: "（+{n} 件待機中）",
+    auto_extract: "完了後に自動解凍する",
+    pkg_scan_dir: "フォルダを検索",
+    pkg_install_sel: "選択したものをインストール ({n})",
+    pkg_delete_after: "インストール成功後に PKG を削除",
+    catch_tried: "{n} 件の候補リンクを確認済み",
     lang_name: "日本語",
   },
 };
@@ -1368,6 +1469,8 @@ if (theme !== "light" && theme !== "dark") {
 function applyTheme(next) {
   theme = next === "light" ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", theme);
+  const mc = document.querySelector('meta[name="color-scheme"]');
+  if (mc) mc.setAttribute("content", theme === "light" ? "light" : "dark");
   const btn = $("theme-btn");
   if (btn) {
     btn.textContent = theme === "light" ? "🌙" : "☀️";
@@ -1389,6 +1492,7 @@ function applyLang() {
   document.documentElement.lang = lang === "pt" ? "pt-BR" : lang;
   $("lang").value = lang;
   document.querySelectorAll("[data-t]").forEach(function (e) { e.textContent = t(e.getAttribute("data-t")); });
+  if ($("fs-q")) $("fs-q").placeholder = t("fs_filter");
   applyTheme(theme);
   renderDownloads(); renderHistory(); renderExtractions(); renderFs(); renderPkg(); renderCatch(); settingsShown = ""; renderSettings();
   tbKeyShown = tbListShown = ""; renderTorbox();
@@ -1414,7 +1518,11 @@ async function api(method, path, body) {
   const r = await fetch(path, opt);
   let data = null;
   try { data = await r.json(); } catch (e) { data = null; }
-  if (!r.ok || (data && data.ok === false)) throw new Error((data && data.error) || ("HTTP " + r.status));
+  if (!r.ok || (data && data.ok === false)) {
+    const err = new Error((data && data.error) || ("HTTP " + r.status));
+    if (data && data.code) err.code = data.code;
+    throw err;
+  }
   return data;
 }
 
@@ -1735,8 +1843,10 @@ function renderSettings() {
     const o = el("option", "", m ? m + " MB/s" : t("no_limit")); o.value = m; sel.appendChild(o);
   });
   sel.value = cur;
+  if ($("concurrent")) $("concurrent").value = String(state.settings.concurrent || 1);
 }
 $("limit").onchange = function () { const v = $("limit").value; act(function () { return api("POST", "/api/settings", { limit: Math.round(v * 1048576) }); }); };
+$("concurrent").onchange = function () { const v = parseInt($("concurrent").value, 10) || 1; act(function () { return api("POST", "/api/settings", { concurrent: v }); }); };
 
 /* ---------- downloads ---------- */
 let dlFolder = store("ps5dm.folder") || "/data";
@@ -1849,6 +1959,7 @@ $("start").onclick = async function () {
   if (!raw) { addMsg(t("need_url"), true); return; }
   if (!dlFolder) { addMsg(t("need_folder"), true); return; }
   const conns = parseInt($("conns").value, 10), forceTb = !$("use-tb-row").hidden && $("use-tb").checked;
+  const autoEx = !$("auto-extract-row").hidden && $("auto-extract").checked;
   let items;
   try { items = readLinks(raw); } catch (e) { addMsg(e.message, true); return; }
   const hasMagnet = items.some(function (it) { return /^magnet:/i.test(it.url); });
@@ -1859,13 +1970,13 @@ $("start").onclick = async function () {
     const it = items[i], viaTb = /^magnet:/i.test(it.url) || forceTb;
     try {
       if (viaTb) await api("POST", "/api/torbox", { link: it.url, dir: dlFolder, connections: conns });
-      else await api("POST", "/api/downloads", Object.assign({ dir: dlFolder, connections: conns }, it));
+      else await api("POST", "/api/downloads", Object.assign({ dir: dlFolder, connections: conns, extract: autoEx }, it));
       ok++;
     } catch (e) { fail++; lastErr = e.message; }
   }
   if (ok > 0 && fail === 0) {
     $("url").value = "";
-    $("use-tb").checked = false; renderUseTb(); checkDupWarning();
+    $("use-tb").checked = false; $("auto-extract").checked = false; renderUseTb(); checkDupWarning();
     addMsg(ok > 1 ? t("added_many", { ok: ok }) : t("added"), false);
     setTimeout(function () { addMsg(""); }, 3000);
   } else if (ok > 0) {
@@ -1885,7 +1996,9 @@ function renderUseTb() {
   $("use-tb-row").hidden = !has;
   $("use-tb").disabled = magnet;
   if (magnet) $("use-tb").checked = true;
+  $("auto-extract-row").hidden = !!(magnet || (has && $("use-tb").checked));
 }
+$("use-tb").addEventListener("change", renderUseTb);
 $("url").addEventListener("input", function () {
   if (!/^magnet:/i.test($("url").value.trim()) && $("use-tb").disabled) $("use-tb").checked = false;
   renderUseTb(); checkDupWarning();
@@ -1903,11 +2016,15 @@ async function act(fn) { try { await fn(); } catch (e) { await modal({ title: t(
 function renderDownloads() {
   const list = $("dl-list"); if (!list) return;
   list.innerHTML = "";
-  const items = state && state.downloads ? state.downloads.filter(function (d) { return d.state !== "done"; }).reverse() : [];
-  const active = items.find(function (d) { return d.state === "running"; });
-  if (active) {
-    const pct = active.size > 0 ? Math.min(100, active.done * 100 / active.size).toFixed(0) + "% · " : "";
-    document.title = pct + fmtSpeed(active.speed) + " — PS5 Download Manager";
+  const all = state && state.downloads ? state.downloads.filter(function (d) { return d.state !== "done"; }) : [];
+  const running = all.filter(function (d) { return d.state === "running"; });
+  const queued = all.filter(function (d) { return d.state === "queued"; });
+  const rest = all.filter(function (d) { return d.state !== "running" && d.state !== "queued"; }).reverse();
+  const items = running.concat(queued, rest);
+  if (running.length) {
+    const totalSpeed = running.reduce(function (s, d) { return s + (d.speed || 0); }, 0);
+    const pct = running.length === 1 && running[0].size > 0 ? Math.min(100, running[0].done * 100 / running[0].size).toFixed(0) + "% · " : "";
+    document.title = pct + fmtSpeed(totalSpeed) + " — PS5 Download Manager";
   } else {
     document.title = "PS5 Download Manager";
   }
@@ -1939,6 +2056,15 @@ function renderDownloads() {
     if (d.state === "failed" && d.error && !page) box.appendChild(el("p", "msg bad", d.page_error ? t("page_error") : errText(d.error)));
     const a = el("div", "actions");
     const id = d.id;
+    if (d.state === "queued") {
+      const qIdx = queued.indexOf(d);
+      if (qIdx > 0) {
+        a.appendChild(actionBtn("⤒ " + t("move_top"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/move", { dir: "top" }); }); }));
+        a.appendChild(actionBtn("↑ " + t("move_up"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/move", { dir: "up" }); }); }));
+      }
+      if (qIdx >= 0 && qIdx + 1 < queued.length)
+        a.appendChild(actionBtn("↓ " + t("move_down"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/move", { dir: "down" }); }); }));
+    }
     if (d.state === "running" || d.state === "queued") a.appendChild(actionBtn(t("pause"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/pause"); }); }));
     if (d.state === "paused") a.appendChild(actionBtn(t("resume"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/resume"); }); }, "primary"));
     if (d.state === "failed" && d.page_error && !page) a.appendChild(actionBtn(t("open_page"), function () { openPage(id); }, "primary"));
@@ -2129,15 +2255,27 @@ $("ex-clear-all").onclick = async function () {
 
 /* ---------- packages ---------- */
 const PKG = /\.f?pkg$/i;
-let pkgData = { installs: [], found: [], scanning: false, scanned: false }, pkgShown = "";
+let pkgData = { installs: [], found: [], scanning: false, scanned: false }, pkgShown = "", pkgSel = {};
 async function loadPkg() {
   try { pkgData = await api("GET", "/api/pkg"); } catch (e) { return; }
   const now = JSON.stringify(pkgData);
   if (now !== pkgShown) { pkgShown = now; renderPkg(); }
 }
-async function scanPkg() {
-  try { await api("POST", "/api/pkg/scan"); } catch (e) { return; }
+async function scanPkg(path) {
+  try { await api("POST", "/api/pkg/scan", path ? { path: path } : {}); } catch (e) { return; }
+  pkgSel = {};
   loadPkg();
+}
+function updatePkgSelBar() {
+  const busy = {};
+  pkgData.installs.forEach(function (p) { if (p.state === "waiting" || p.state === "installing") busy[p.path] = true; });
+  const avail = pkgData.found.filter(function (p) { return !busy[p.path]; });
+  const checked = avail.filter(function (p) { return !!pkgSel[p.path]; });
+  $("pkg-sel-bar").hidden = pkgData.scanning || !avail.length;
+  $("pkg-all").checked = avail.length > 0 && checked.length === avail.length;
+  const btn = $("pkg-install-sel");
+  btn.textContent = t("pkg_install_sel", { n: checked.length });
+  btn.disabled = !checked.length;
 }
 /* Asks before installing, with what the packages need and what the PS5 keeps free after them */
 async function confirmInstall(paths) {
@@ -2161,21 +2299,31 @@ async function confirmInstall(paths) {
     if (!fits) box.appendChild(el("p", "msg bad", t("pkg_no_room", { need: fmtBytes(need), free: fmtBytes(free), short: fmtBytes(need + margin - free) })));
   } else box.appendChild(el("p", "hint", t("pkg_room_unknown")));
   errors.forEach(function (e) { box.appendChild(el("p", "msg bad", e)); });
+  let delCb = null;
+  if (fits) {
+    const row = el("label", "check");
+    row.style.marginTop = "12px";
+    delCb = document.createElement("input");
+    delCb.type = "checkbox";
+    row.appendChild(delCb);
+    row.appendChild(el("span", "", t("pkg_delete_after")));
+    box.appendChild(row);
+  }
   const ok = await modal({
     title: pkgs.length === 1 ? t("pkg_confirm_one") : t("pkg_confirm_many", { n: pkgs.length }),
     items: pkgs.map(function (c) { return [c.name || baseName(c.path), t("pkg_kind_" + c.kind), c.version ? "v" + c.version : "", fmtBytes(c.size)].filter(Boolean).join(" · "); }),
     node: box, yes: fits ? t("install") : t("back"), no: fits ? undefined : null
   });
-  return ok && fits ? pkgs.map(function (c) { return c.path; }) : [];
+  return { paths: ok && fits ? pkgs.map(function (c) { return c.path; }) : [], deleteAfter: !!(delCb && delCb.checked) };
 }
 async function installPkgs(asked) {
-  const errors = [], paths = await confirmInstall(asked);
+  const errors = [], res = await confirmInstall(asked), paths = res.paths;
   if (!paths.length) return;
   for (let i = 0; i < paths.length; i++) {
-    try { await api("POST", "/api/pkg/install", { path: paths[i] }); }
+    try { await api("POST", "/api/pkg/install", { path: paths[i], delete: res.deleteAfter }); }
     catch (e) { errors.push(baseName(paths[i]) + ": " + errText(e.message)); }
   }
-  if (errors.length < paths.length) { selected = {}; showTab("pkg"); window.scrollTo(0, 0); }
+  if (errors.length < paths.length) { selected = {}; pkgSel = {}; showTab("pkg"); window.scrollTo(0, 0); }
   if (errors.length) modal({ title: t("pkg_failed"), items: errors, no: null });
 }
 /* The PS5 says these in English; the page says them in the user's language */
@@ -2231,11 +2379,19 @@ function renderPkg() {
     jobs.appendChild(box);
   });
   $("pkg-scan").disabled = pkgData.scanning;
+  $("pkg-scan-dir").disabled = pkgData.scanning;
   if (pkgData.scanning) found.appendChild(el("p", "empty", t("pkg_scanning")));
   else if (!pkgData.found.length) found.appendChild(el("p", "empty", t("no_found")));
   pkgData.found.forEach(function (p) {
     const box = el("div", "dl"), a = el("div", "actions");
-    const title = el("div", "name", p.name || baseName(p.path));
+    const title = el("div", "name"), cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !!pkgSel[p.path] && !busy[p.path];
+    cb.disabled = !!busy[p.path];
+    cb.style.marginRight = "8px";
+    cb.onchange = function () { if (cb.checked) pkgSel[p.path] = true; else delete pkgSel[p.path]; updatePkgSelBar(); };
+    title.appendChild(cb);
+    title.appendChild(document.createTextNode(p.name || baseName(p.path)));
     if (installed[p.path]) title.appendChild(el("span", "badge done", t("pkg_done")));
     box.appendChild(title);
     box.appendChild(el("p", "hint", pkgFacts(p)));
@@ -2252,8 +2408,25 @@ function renderPkg() {
     box.appendChild(a);
     found.appendChild(box);
   });
+  updatePkgSelBar();
 }
-$("pkg-scan").onclick = scanPkg;
+$("pkg-scan").onclick = function () { scanPkg(); };
+$("pkg-scan-dir").onclick = async function () {
+  const path = await pickFolder(dlFolder, { title: t("pkg_scan_dir"), yes: t("pkg_scan") });
+  if (path) scanPkg(path);
+};
+$("pkg-all").onchange = function () {
+  const busy = {};
+  pkgData.installs.forEach(function (p) { if (p.state === "waiting" || p.state === "installing") busy[p.path] = true; });
+  pkgData.found.forEach(function (p) { if (!busy[p.path]) { if ($("pkg-all").checked) pkgSel[p.path] = true; else delete pkgSel[p.path]; } });
+  renderPkg();
+};
+$("pkg-install-sel").onclick = function () {
+  const busy = {};
+  pkgData.installs.forEach(function (p) { if (p.state === "waiting" || p.state === "installing") busy[p.path] = true; });
+  const paths = pkgData.found.filter(function (p) { return pkgSel[p.path] && !busy[p.path]; }).map(function (p) { return p.path; });
+  if (paths.length) installPkgs(paths);
+};
 $("pkg-other").onclick = function () { showTab("fs"); };
 
 /* ---------- the page of a site, open on the PS5 ---------- */
@@ -2274,6 +2447,8 @@ function renderCatch() {
   const earlierOnly = c.state === "choose" && c.files.length === 1 && c.files[0].earlier;
   const key = earlierOnly ? "catch_choose_earlier" : "catch_" + c.state + (c.state === "failed" ? "_" + c.error : "");
   box.appendChild(el("p", c.state === "failed" ? "err" : "", t(key, { host: c.host, left: fmtTime(c.left) }))).style.margin = "0";
+  if (c.tried > 0 && (c.state === "watching" || c.state === "failed" || c.state === "choose"))
+    box.appendChild(el("p", "hint", t("catch_tried", { n: c.tried }))).style.margin = "4px 0 0";
   if (c.state === "choose") {
     const ul = el("ul", "pkgs");
     c.files.forEach(function (f, i) {
@@ -2296,8 +2471,9 @@ const ARCHIVE = /\.(zip|rar|7z|tar|tgz|txz|tar\.[gx]z|(zip|7z|rar|tar|tgz|txz|[g
 /* Only the first part offers the button in the history */
 function firstPart(name) { return ARCHIVE.test(name) && !/\.(part0*([2-9]|[1-9]\d+)\.rar|\w+\.0*([2-9]|[1-9]\d+)|[rsz]\d\d)$/i.test(name); }
 let extracting = null;
-async function extractFile(path) {
-  const name = path.slice(path.lastIndexOf("/") + 1);
+async function extractFile(target, only) {
+  const paths = Array.isArray(target) ? target : [target];
+  const first = paths[0], name = first.slice(first.lastIndexOf("/") + 1);
   const extra = el("div");
   const option = function (text, on) {
     const row = el("label", "check"), box = el("input");
@@ -2305,14 +2481,69 @@ async function extractFile(path) {
     row.appendChild(box); row.appendChild(el("span", "", text)); extra.appendChild(row);
     return box;
   };
-  const folder = name.replace(/(\.(zip|rar|7z|tar|tgz|txz|gz|xz|part\d+|[rsz]\d\d|\d{3}))+$/i, "") || name;
+  const base = first.slice(first.lastIndexOf("/") + 1);
+  const folder = paths.length > 1 ? "…" : (base.replace(/(\.(zip|rar|7z|tar|tgz|txz|gz|xz|part\d+|[rsz]\d\d|\d{3}))+$/i, "") || base);
   const sub = option(t("subfolder", { name: folder }), true), del = option(t("delete_after"), false);
-  const to = await pickFolder(parentOf(path), { title: t("extract_t", { name: name }), text: t("extract_to"), extra: extra, yes: t("extract") });
-  if (to) sendExtract({ path: path, to: to, subfolder: sub.checked, delete: del.checked });
+  const to = await pickFolder(parentOf(first), { title: paths.length > 1 ? t("extract") + " (" + paths.length + ")" : t("extract_t", { name: name }), text: t("extract_to"), extra: extra, yes: t("extract") });
+  if (!to) return;
+  for (let i = 0; i < paths.length; i++) {
+    await sendExtract({ path: paths[i], to: to, subfolder: sub.checked, delete: del.checked, only: only || null });
+  }
+  if (paths.length > 1) { selected = {}; renderFs(); }
+}
+async function inspectArchive(path, pw) {
+  let res;
+  try {
+    res = await api("POST", "/api/fs/archive/list", { path: path, password: pw || "" });
+  } catch (e) {
+    if (e.code === "need_password" || e.code === "wrong_password") {
+      const nextPw = await modal({ title: t("password_t", { name: baseName(path) }), input: "", password: true,
+        text: e.code === "wrong_password" ? t("wrong_password") : "", hint: t("password_hint"), yes: t("ok") });
+      if (nextPw) return inspectArchive(path, nextPw);
+      return;
+    }
+    modal({ title: t("job_failed", { error: e.message }), no: null });
+    return;
+  }
+  const entries = res.entries || [];
+  const box = el("div"), picked = {};
+  entries.forEach(function (e) { picked[e.name] = true; });
+  const top = el("div", "toolbar"), allBtn = actionBtn(t("select_none"), function () {
+    const anyOn = entries.some(function (e) { return picked[e.name]; });
+    entries.forEach(function (e) { picked[e.name] = !anyOn; });
+    allBtn.textContent = t(anyOn ? "select_all" : "select_none");
+    box.querySelectorAll("input[type=checkbox]").forEach(function (cb) { cb.checked = !anyOn; });
+  });
+  top.appendChild(allBtn); box.appendChild(top);
+  const list = el("div", "list picker");
+  entries.forEach(function (e) {
+    const row = el("label", "item");
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = true;
+    cb.onchange = function () { picked[e.name] = cb.checked; };
+    row.appendChild(cb);
+    row.appendChild(el("span", "nm", e.name));
+    row.appendChild(el("span", "sz", fmtBytes(e.size)));
+    list.appendChild(row);
+  });
+  if (!entries.length) list.appendChild(el("p", "empty", t("empty_folder")));
+  box.appendChild(list);
+  if (res.truncated) box.appendChild(el("p", "hint", t("archive_truncated")));
+  const ok = await modal({ title: t("archive_contents", { name: baseName(path) }), node: box, yes: t("extract_selected") });
+  if (!ok) return;
+  const only = entries.filter(function (e) { return picked[e.name]; }).map(function (e) { return e.name; });
+  if (!only.length) return;
+  if (pw) {
+    const to = await pickFolder(parentOf(path), { title: t("extract_t", { name: baseName(path) }), text: t("extract_to"), yes: t("extract") });
+    if (to) sendExtract({ path: path, to: to, subfolder: true, delete: false, only: only }, pw);
+  } else {
+    extractFile(path, only);
+  }
 }
 async function sendExtract(req, password) {
   try {
-    await api("POST", "/api/fs/extract", { path: req.path, to: req.to, subfolder: req.subfolder, delete: req.delete, password: password || "" });
+    const body = { path: req.path, to: req.to, subfolder: req.subfolder, delete: req.delete, password: password || "" };
+    if (req.only && req.only.length) body.only = req.only;
+    await api("POST", "/api/fs/extract", body);
     extracting = req; jobWatch = true; poll();
   } catch (e) { modal({ title: t("job_failed", { error: e.message }), no: null }); }
 }
@@ -2326,6 +2557,23 @@ async function askPassword(j) {
 
 /* ---------- files ---------- */
 let fsPath = "", fsData = null, roots = [], selected = {}, fsMsgTimer = null;
+let fsFilter = "", fsSort = store("ps5dm.fsSort") || "name";
+if ($("fs-sort")) $("fs-sort").value = fsSort;
+function visibleEntries() {
+  if (!fsData || !fsData.entries) return [];
+  const q = fsFilter.trim().toLowerCase();
+  const list = q ? fsData.entries.filter(function (e) { return e.name.toLowerCase().indexOf(q) >= 0; }) : fsData.entries.slice();
+  list.sort(function (a, b) {
+    if (a.dir !== b.dir) return a.dir ? -1 : 1;
+    if (fsSort === "size" && a.size !== b.size) return b.size - a.size;
+    if (fsSort === "date" && a.mtime !== b.mtime) return b.mtime - a.mtime;
+    return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+  });
+  return list;
+}
+function selectedIsFile(path) {
+  return !!(fsData && fsData.entries && fsData.entries.some(function (e) { return !e.dir && joinPath(fsData.path, e.name) === path; }));
+}
 function fsMsg(text, bad) {
   const m = $("fs-msg"); m.hidden = !text; m.textContent = text || ""; m.className = "msg " + (bad ? "bad" : "ok");
   clearTimeout(fsMsgTimer); if (text) fsMsgTimer = setTimeout(function () { fsMsg(""); }, bad ? 10000 : 5000);
@@ -2344,6 +2592,7 @@ async function openFolder(path) {
   try {
     fsData = await api("GET", "/api/fs/list?path=" + encodeURIComponent(path));
     fsPath = fsData.path; store("ps5dm.fs", fsPath); selected = {};
+    fsFilter = ""; if ($("fs-q")) $("fs-q").value = "";
   } catch (e) {
     fsMsg(e.message, true);
     if (path !== (roots[0] && roots[0].path) && roots.length) return openFolder(roots[0].path);
@@ -2388,7 +2637,7 @@ function renderPath() {
 }
 /* With nothing selected, what can be done to the folder; with a selection, only what can be done to it */
 function renderActions() {
-  const sel = selectedPaths(), one = sel.length === 1;
+  const sel = selectedPaths(), one = sel.length === 1, vis = visibleEntries();
   $("fs-plain").hidden = sel.length > 0;
   $("fs-picked").hidden = !sel.length;
   $("fs-count").textContent = t("picked", { n: sel.length });
@@ -2396,16 +2645,21 @@ function renderActions() {
   $("fs-here").textContent = "↓ " + t("download_here");
   $("fs-install").textContent = t("install");
   $("fs-extract").textContent = t("extract");
+  $("fs-contents").textContent = t("view_contents");
+  $("fs-download").textContent = t("download_file");
   $("fs-move").textContent = t("move");
   $("fs-copy").textContent = t("copy");
   $("fs-rename").textContent = t("rename");
   $("fs-delete").textContent = t("delete");
   $("fs-none").textContent = "✕ " + t("select_none");
   $("fs-install").hidden = !sel.length || !sel.every(function (p) { return PKG.test(p); });
-  $("fs-extract").hidden = !one || !ARCHIVE.test(sel[0]);
+  $("fs-extract").hidden = !sel.length || !sel.every(function (p) { return ARCHIVE.test(p); });
+  $("fs-contents").hidden = !one || !ARCHIVE.test(sel[0]);
+  $("fs-download").hidden = !one || !selectedIsFile(sel[0]);
   $("fs-rename").hidden = !one;
-  $("fs-all-row").hidden = !fsData || !fsData.entries.length;
-  $("fs-all").checked = !!fsData && fsData.entries.length > 0 && fsData.entries.every(function (e) { return selected[joinPath(fsData.path, e.name)]; });
+  $("fs-controls").hidden = !fsData || !fsData.entries.length;
+  $("fs-all-row").hidden = !vis.length;
+  $("fs-all").checked = vis.length > 0 && vis.every(function (e) { return selected[joinPath(fsData.path, e.name)]; });
   $("fs-all").indeterminate = sel.length > 0 && !$("fs-all").checked;
   renderFavButton();
 }
@@ -2423,8 +2677,9 @@ function renderFs() {
     row.onclick = function () { openFolder(up); };
     list.appendChild(row);
   }
-  if (!fsData.entries.length) list.appendChild(el("p", "empty", t("empty_folder")));
-  fsData.entries.forEach(function (e) {
+  const vis = visibleEntries();
+  if (!vis.length) list.appendChild(el("p", "empty", t("empty_folder")));
+  vis.forEach(function (e) {
     const full = joinPath(fsData.path, e.name);
     const row = el("div", "item" + (selected[full] ? " sel" : ""));
     const cb = el("input"); cb.type = "checkbox"; cb.checked = !!selected[full];
@@ -2447,8 +2702,18 @@ function renderFs() {
 }
 $("fs-all").onchange = function () {
   const on = $("fs-all").checked;
-  fsData.entries.forEach(function (e) { selected[joinPath(fsData.path, e.name)] = on; });
+  visibleEntries().forEach(function (e) { selected[joinPath(fsData.path, e.name)] = on; });
   renderFs();
+};
+$("fs-q").oninput = function () { fsFilter = $("fs-q").value; renderFs(); };
+$("fs-sort").onchange = function () { fsSort = $("fs-sort").value; store("ps5dm.fsSort", fsSort); renderFs(); };
+$("fs-download").onclick = function () {
+  const sel = selectedPaths();
+  if (sel.length !== 1) return;
+  const a = document.createElement("a");
+  a.href = "/api/fs/download?path=" + encodeURIComponent(sel[0]);
+  a.download = baseName(sel[0]);
+  document.body.appendChild(a); a.click(); a.remove();
 };
 $("fs-none").onclick = function () { selected = {}; renderFs(); };
 $("fs-mkdir").onclick = async function () {
@@ -2480,7 +2745,10 @@ $("fs-delete").onclick = async function () {
 };
 $("fs-install").onclick = function () { installPkgs(selectedPaths()); };
 $("fs-extract").onclick = function () {
-  extractFile(selectedPaths()[0]);
+  extractFile(selectedPaths());
+};
+$("fs-contents").onclick = function () {
+  inspectArchive(selectedPaths()[0]);
 };
 $("fs-fav").onclick = function () { if (fsPath) setFavorite(fsPath, favorites().indexOf(fsPath) < 0); };
 $("fs-here").onclick = function () {
@@ -2499,7 +2767,7 @@ function renderJob() {
   const name = t("job_" + j.op);
   const pct = j.total > 0 ? Math.min(100, j.done * 100 / j.total) : 0;
   let text;
-  if (j.state === "running") text = name + " " + (j.op === "delete" ? j.done + "/" + j.total : fmtBytes(j.done) + " / " + fmtBytes(j.total)) + (j.current ? " · " + j.current : "");
+  if (j.state === "running") text = name + " " + (j.op === "delete" ? j.done + "/" + j.total : fmtBytes(j.done) + " / " + fmtBytes(j.total)) + (j.current ? " · " + j.current : "") + (j.queued > 0 ? t("job_queued", { n: j.queued }) : "");
   else text = j.state === "done" ? t("job_done") : j.state === "failed" ? j.code === "exists" ? t("exists", { name: j.error }) : t("job_failed", { error: errText(j.error) }) : t("job_cancelled");
   $("job-text").textContent = text;
   $("job-cancel").hidden = j.state !== "running";
