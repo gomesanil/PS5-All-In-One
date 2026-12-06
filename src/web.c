@@ -126,9 +126,11 @@ static void send_state(int fd, const char *head)
     char ip[64] = "", address[96] = "";
     if (local_ipv4(ip, sizeof(ip))) snprintf(address, sizeof(address), "http://%s:%d", ip, g_web.port);
     jb_init(&b);
-    jb_printf(&b, "{\"version\":\"%s\",\"build\":%d,\"lang\":\"%s\",\"uptime\":%lld,\"roots_loaded\":%d,\"phone\":%s,\"address\":", PSDM_VERSION,
-              PSDM_BUILD, ui_lang_code(), (now_ms() - g_web.started) / 1000, http_roots_loaded(),
-              g_web.phone && now_ms() - g_web.phone < PHONE_MS ? "true" : "false");
+    jb_printf(&b,
+              "{\"version\":\"%s\",\"build\":%d,\"lang\":\"%s\",\"uptime\":%lld,\"roots_loaded\":%d,"
+              "\"history_rev\":%llu,\"exhist_rev\":%llu,\"phone\":%s,\"address\":",
+              PSDM_VERSION, PSDM_BUILD, ui_lang_code(), (now_ms() - g_web.started) / 1000, http_roots_loaded(),
+              history_rev(), exhist_rev(), g_web.phone && now_ms() - g_web.phone < PHONE_MS ? "true" : "false");
     jb_str(&b, address);
     jb_printf(&b, ",");
     dl_state_json(&b);
@@ -484,7 +486,12 @@ static void handle(int fd)
         send_log(fd, query);
     } else if (!strncmp(target, "/api/downloads", 14) && (target[14] == 0 || target[14] == '/')) {
         api_downloads(fd, method, target[14] ? target + 15 : "", body);
-    } else if (!strcmp(target, "/api/history")) {
+    } else if (!strcmp(target, "/api/history") && !strcmp(method, "DELETE")) {
+        char mode[16] = "";
+        query_get(query, "mode", mode, sizeof(mode));
+        history_clear(!strcmp(mode, "missing"));
+        respond_result(fd, 1, NULL);
+    } else if (!strcmp(target, "/api/history") && !strcmp(method, "GET")) {
         jb_t b;
         jb_init(&b);
         history_json(&b);
@@ -492,7 +499,12 @@ static void handle(int fd)
         jb_free(&b);
     } else if (!strncmp(target, "/api/history/", 13) && !strcmp(method, "DELETE")) {
         respond_result(fd, history_remove(atoi(target + 13)), "no such record");
-    } else if (!strcmp(target, "/api/extractions")) {
+    } else if (!strcmp(target, "/api/extractions") && !strcmp(method, "DELETE")) {
+        char mode[16] = "";
+        query_get(query, "mode", mode, sizeof(mode));
+        exhist_clear(!strcmp(mode, "missing"));
+        respond_result(fd, 1, NULL);
+    } else if (!strcmp(target, "/api/extractions") && !strcmp(method, "GET")) {
         jb_t b;
         jb_init(&b);
         exhist_json(&b);

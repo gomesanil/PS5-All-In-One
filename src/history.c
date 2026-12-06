@@ -26,6 +26,7 @@ typedef struct {
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static hist_t g_hist[MAX_HIST];  /* oldest first */
 static int g_n;
+static unsigned long long g_rev = 1;
 static char g_file[FS_PATH_MAX + 32];
 
 static int inside(const char *path, const char *dir)
@@ -91,6 +92,7 @@ void history_init(const char *state_dir)
     }
     free(s);
     if (f) fclose(f);
+    g_rev++;
     log_line("history: %d record(s)", g_n);
     pthread_mutex_unlock(&g_lock);
 }
@@ -117,6 +119,7 @@ void history_add(int id, const char *name, const char *path, long long size, int
         snprintf(h->path, sizeof(h->path), "%s", path);
         h->size = size;
         h->time = (long long)time(NULL);
+        g_rev++;
         save_locked();
     }
     pthread_mutex_unlock(&g_lock);
@@ -140,7 +143,10 @@ void history_path_changed(const char *from, const char *to)
         memcpy(h->path, moved, strlen(moved) + 1);
         snprintf(h->name, sizeof(h->name), "%s", strrchr(h->path, '/') + 1);
     }
-    if (changed) save_locked();
+    if (changed) {
+        g_rev++;
+        save_locked();
+    }
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -154,9 +160,48 @@ int history_remove(int id)
         memmove(&g_hist[i], &g_hist[i + 1], sizeof(g_hist[0]) * (size_t)(g_n - i));
         found = 1;
     }
-    if (found) save_locked();
+    if (found) {
+        g_rev++;
+        save_locked();
+    }
     pthread_mutex_unlock(&g_lock);
     return found;
+}
+
+int history_clear(int only_missing)
+{
+    int removed = 0;
+    pthread_mutex_lock(&g_lock);
+    if (!only_missing) {
+        removed = g_n;
+        g_n = 0;
+    } else {
+        int keep = 0;
+        for (int i = 0; i < g_n; i++) {
+            struct stat st;
+            if (g_hist[i].state == H_DONE && stat(g_hist[i].path, &st) == 0) {
+                if (keep != i) g_hist[keep] = g_hist[i];
+                keep++;
+            } else {
+                removed++;
+            }
+        }
+        g_n = keep;
+    }
+    if (removed > 0) {
+        g_rev++;
+        save_locked();
+    }
+    pthread_mutex_unlock(&g_lock);
+    return removed;
+}
+
+unsigned long long history_rev(void)
+{
+    pthread_mutex_lock(&g_lock);
+    unsigned long long rev = g_rev;
+    pthread_mutex_unlock(&g_lock);
+    return rev;
 }
 
 int history_has_file(const char *name, long long size)

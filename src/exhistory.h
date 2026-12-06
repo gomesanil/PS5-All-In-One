@@ -27,6 +27,12 @@ void exhist_path_changed(const char *from, const char *to);
 /* Drops a record; the files stay. Returns 1 if it existed. */
 int exhist_remove(int id);
 
+/* Drops all records, or only missing/failed/cancelled/deleted ones when only_missing is set. Returns how many left. */
+int exhist_clear(int only_missing);
+
+/* Monotonic revision bumped whenever records change. */
+unsigned long long exhist_rev(void);
+
 /* {"extractions":[{id,name,out,time,state,code,error,pkgs:[paths]}]}, newest first. A folder that is
  * no longer there is "missing", and only the packages still there are listed. */
 void exhist_json(jb_t *b);

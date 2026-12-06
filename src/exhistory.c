@@ -23,6 +23,7 @@ typedef struct {
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static rec_t g_rec[MAX_REC];  /* oldest first */
 static int g_n;
+static unsigned long long g_rev = 1;
 static char g_file[FS_PATH_MAX + 32];
 
 /* live: newest first, and only what is still on the drives */
@@ -92,6 +93,7 @@ void exhist_init(const char *state_dir)
     }
     free(s);
     if (f) fclose(f);
+    g_rev++;
     log_line("exhistory: %d record(s)", g_n);
     pthread_mutex_unlock(&g_lock);
 }
@@ -115,6 +117,7 @@ void exhist_add(const exhist_t *e)
     snprintf(r->name, sizeof(r->name), "%s", slash ? slash + 1 : e->archive);
     snprintf(r->out, sizeof(r->out), "%s", e->out);
     for (int i = 0; i < e->npkg && i < EXHIST_PKGS; i++) snprintf(r->pkg[r->npkg++], PKG_LEN, "%s/%s", r->out, e->pkg[i]);
+    g_rev++;
     save_locked();
     pthread_mutex_unlock(&g_lock);
 }
@@ -143,7 +146,10 @@ void exhist_path_changed(const char *from, const char *to)
         }
         for (int k = 0; k < r->npkg; k++) changed |= follow(r->pkg[k], PKG_LEN, from, to);
     }
-    if (changed) save_locked();
+    if (changed) {
+        g_rev++;
+        save_locked();
+    }
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -157,9 +163,48 @@ int exhist_remove(int id)
         memmove(&g_rec[i], &g_rec[i + 1], sizeof(g_rec[0]) * (size_t)(g_n - i));
         found = 1;
     }
-    if (found) save_locked();
+    if (found) {
+        g_rev++;
+        save_locked();
+    }
     pthread_mutex_unlock(&g_lock);
     return found;
+}
+
+int exhist_clear(int only_missing)
+{
+    int removed = 0;
+    pthread_mutex_lock(&g_lock);
+    if (!only_missing) {
+        removed = g_n;
+        g_n = 0;
+    } else {
+        int keep = 0;
+        for (int i = 0; i < g_n; i++) {
+            struct stat st;
+            if (!strcmp(g_rec[i].state, "done") && stat(g_rec[i].out, &st) == 0) {
+                if (keep != i) g_rec[keep] = g_rec[i];
+                keep++;
+            } else {
+                removed++;
+            }
+        }
+        g_n = keep;
+    }
+    if (removed > 0) {
+        g_rev++;
+        save_locked();
+    }
+    pthread_mutex_unlock(&g_lock);
+    return removed;
+}
+
+unsigned long long exhist_rev(void)
+{
+    pthread_mutex_lock(&g_lock);
+    unsigned long long rev = g_rev;
+    pthread_mutex_unlock(&g_lock);
+    return rev;
 }
 
 void exhist_json(jb_t *b)

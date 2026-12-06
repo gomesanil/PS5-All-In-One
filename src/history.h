@@ -15,6 +15,12 @@ void history_path_changed(const char *from, const char *to);
 /* Drops a record; the file stays. Returns 1 if it existed. */
 int history_remove(int id);
 
+/* Drops all records, or only missing/cancelled/deleted ones when only_missing is set. Returns how many left. */
+int history_clear(int only_missing);
+
+/* Monotonic revision bumped whenever records change. */
+unsigned long long history_rev(void);
+
 /* {"history":[{id,name,path,size,time,state}]}, newest first. state: done, missing, deleted, cancelled. */
 void history_json(jb_t *b);
 
