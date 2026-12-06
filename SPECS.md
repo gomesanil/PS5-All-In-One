@@ -52,6 +52,7 @@ One process, with these threads:
 | link check | `dl.c` | Looks at a link given while another download runs, so that a page opens without waiting |
 | pkg, pkg scan | `pkg.c` | Hands packages to the PS5's installer one at a time; looks for packages when asked |
 | catch | `catch.c` | Only while a site's page is open for a download: looks for its link |
+| torbox | `torbox.c` | Only while a magnet link is in the list: sends it to TorBox and follows it until its files can be downloaded |
 
 Shared state goes through small mutex-guarded structs. No thread holds a lock while doing network or disk I/O.
 
@@ -97,6 +98,19 @@ A link the user just gave (new download, new link, try again) that turns out to 
 Only links are kept, in memory, and they are gone when it ends. The log has hosts and paths, without query strings. Hosts asked this way are the ones the opened site itself produced (maintainer's decision, 3 Dec).
 
 The site cannot be shown inside our own page: the sites refuse frames, and a page cannot read the clicks of another site. Sites that need their own cookie for the file may still refuse the payload.
+
+### TorBox
+
+A magnet link goes through the user's TorBox account (`torbox.c`, maintainer, 5 Dec): TorBox downloads the torrent on its servers, and the PS5 downloads the files from TorBox over HTTPS with the usual engine. There is no torrent code in the payload.
+
+1. The user saves a TorBox API key on the page. It is checked with `GET /user/me` and kept in `settings.json`. It is never shown again, never sent to the page, and never logged. Without a key, a magnet link is refused with a message that says what is missing.
+2. A pasted `magnet:` link is sent to `POST /torrents/createtorrent` (multipart, field `magnet`). One already in TorBox's cache is ready at once.
+3. Every 5 seconds `GET /torrents/mylist?id=` (with `bypass_cache`) gives its progress, which the page shows. It is ready when `download_finished` and `download_present` are true. A torrent TorBox queued comes back without an id: it is looked for by its hash in the list.
+4. One file: it becomes a download. Several: the page asks which, all ticked at first.
+5. Each file is a download whose link is `https://api.torbox.app/v1/api/torrents/requestdl?torrent_id=&file_id=`, without the key. At every start, `probe` asks TorBox for the file's link with the key added, as a page link is resolved. The link TorBox gives lasts 3 hours: when a download stops getting bytes, the engine asks for a new one and goes on.
+6. These downloads use 4 connections: TorBox asks download managers for "4 or less", and answers more with 429 (support article, 5 Dec).
+
+Only `api.torbox.app` and the hosts of the file links it gives are asked, and only once a key is saved (maintainer's decision, 5 Dec). Removing a torrent from the page leaves it in the TorBox account. On the PC the API's address can be changed with `PS5DM_TORBOX`, for the mock server.
 
 ### PKGs
 
@@ -154,7 +168,8 @@ The site cannot be shown inside our own page: the sites refuse frames, and a pag
 | `/data/ps5dm/history.json` | Finished and cancelled downloads |
 | `/data/ps5dm/extractions.json` | Past extractions |
 | `/data/ps5dm/pkg.json` | Packages waiting, being installed, and done |
-| `/data/ps5dm/settings.json` | Speed limit and favourite folders |
+| `/data/ps5dm/settings.json` | Speed limit, favourite folders and the TorBox key |
+| `/data/ps5dm/torbox.json` | Magnet links waiting for TorBox |
 | `/user/app/PSDM00001/sce_sys/` | Media tab tile: `param.json` (`deeplinkUri` `http://127.0.0.1:8130/`) and `icon0.png` |
 
 ## Contracts
@@ -165,7 +180,7 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 |---|---|
 | `GET /` | The page |
 | `GET /ping` | `ps5dm-ok`, with `Access-Control-Allow-Origin: *` |
-| `GET /api/state` | Version, console language, uptime, downloads (id, name, folder, size, done, speed, connections, state, error), settings, running file job, and `catch`: null or `{state, download, left, error, host, files}` |
+| `GET /api/state` | Version, console language, uptime, downloads (id, name, folder, size, done, speed, connections, state, error), settings (with `torbox`: whether a key is saved), running file job, `catch`: null or `{state, download, left, error, host, files}`, and `torbox`: the magnet links waiting (`id`, `name`, `state` `adding`, `waiting`, `choose` or `failed`, `progress`, `size`, `error`, and `files` while it asks) |
 | `POST /api/downloads` | `{url, dir, name?, connections?, insecure?, cookie?, auth?, referer?, agent?}` (`insecure` defaults to true). Returns the new id. `400` when the URL is not http/https or the folder is outside the roots. |
 | `POST /api/downloads/<id>/pause`, `/resume`, `/retry` | Change a download's state |
 | `POST /api/downloads/<id>/url` | `{url, cookie?, auth?, referer?, agent?}`: a new link for a paused or failed download. It resumes only if the size (and ETag or Last-Modified, when sent) match the part file. |
@@ -181,6 +196,10 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `DELETE /api/pkg/<id>` | Takes one off the list, unless the PS5 is installing it |
 | `POST /api/catch` | `{download}`: open the page of a failed download on the PS5 again and look for the link |
 | `POST /api/catch/pick`, `/cancel` | `{file}`: take one of the files found; stop looking |
+| `POST /api/torbox` | `{magnet, dir}`: send a magnet link to TorBox. `400` without a key. |
+| `POST /api/torbox/key` | `{key}`: check the key with TorBox and save it; `""` removes it |
+| `POST /api/torbox/pick` | `{id, files: [file ids]}`: download these files of a torrent that asks |
+| `DELETE /api/torbox/<id>` | Take a magnet link off the list. It stays in the TorBox account. |
 | `GET /api/fs/roots` | Mounted roots with free and total space |
 | `GET /api/fs/list?path=` | Entries: name, type, size, modified time |
 | `POST /api/fs/mkdir` | `{path}` |
@@ -225,6 +244,8 @@ Add a row for each measurement. Compare 1 connection against the default.
 GitHub releases on `jpemendonca/PS5-Download-Manager`. Asset: `PS5-Download-Manager.elf`. A release is published only on the maintainer's explicit request. The steps are in `AGENTS.md`.
 
 ## Decisions
+
+- **2026-12-05: magnet links through TorBox, not torrent code** (maintainer). A torrent library needs Boost and OpenSSL ported to the PS5; TorBox needs only the HTTP client. `api.torbox.app` is the one host the payload asks on its own, and only with the user's key. A file found on a page is no longer taken for another page's file, and one like a download from before is asked about.
 
 - **2026-12-04: a Support button on the page** (maintainer). It opens a window with LivePix (Pix, from Brazil) and Ko-fi (card or PayPal), each with a QR code drawn by the page itself and, off the TV, a link. Nothing is fetched: the user's phone opens the site. Ko-fi replaces Buy Me a Coffee, which keeps 5% of each gift.
 - **2026-12-04: free space is checked before an installation** (maintainer). Games go to the console's own storage (`/user`), so a package is refused when it does not fit there with 512 MB to spare, both when it is queued and when its turn comes. The page shows the space left after it, as ProsperoMgr does. Every Install button first asks, in a window with what the packages need, what is free now and what will be free after; when they do not fit, the window only goes back. Downloads and extractions already checked their space; their message is now shown in the user's language.
