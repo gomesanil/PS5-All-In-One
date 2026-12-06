@@ -2562,17 +2562,6 @@ function pkgSource(path) {
 }
 function pkgKindRank(k) { return k === "game" ? 0 : k === "update" ? 1 : 2; }
 function isGameTitle(tid) { return /^(PPSA|CUSA)/i.test(tid || ""); }
-function inferGameFromPath(path) {
-  if (!path) return "";
-  const skip = /^(dlc|dlcs|update|updates|patch|patches|ps4|ps5|games|pkg|pkgs|backport|data|mnt|usb\d+|ext\d+|smb:)$/i;
-  let clean = path.replace(/^smb:\/\/[^/]+\/[^/]+\/?/i, "").replace(/^\/(data|mnt\/(usb|ext)\d+)\/?/i, "");
-  const parts = clean.split("/").filter(Boolean);
-  parts.pop();
-  for (let i = parts.length - 1; i >= 0; i--) {
-    if (!skip.test(parts[i]) && parts[i].length > 2) return parts[i].replace(/[._]+/g, " ").trim();
-  }
-  return "";
-}
 function groupPkgs(list) {
   const map = {}, groups = [], gameNames = {};
   pkgData.installs.forEach(function (p) {
@@ -2603,7 +2592,7 @@ function groupPkgs(list) {
     g.name = base ? base.name : baseName(g.items[0].path);
     g.isGame = isGameTitle(g.title_id);
     g.dlcOnly = !g.hasBase && g.dlcCount > 0;
-    g.parentGame = g.dlcOnly ? (gameNames[g.title_id] || inferGameFromPath(g.items[0].path) || g.title_id || "") : "";
+    g.parentGame = g.dlcOnly ? (gameNames[g.title_id] || g.title_id || "") : "";
     g.sourceLabels = Object.keys(g.sources);
     g.sourceTypes = {};
     g.sourceLabels.forEach(function (l) { g.sourceTypes[g.sources[l]] = true; });

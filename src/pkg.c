@@ -471,6 +471,8 @@ static int is_title_installed(const char *title_id)
     if (stat(p, &st) == 0) return 1;
     snprintf(p, sizeof(p), "/user/appmeta/%s", title_id);
     if (stat(p, &st) == 0) return 1;
+    snprintf(p, sizeof(p), "/system_data/priv/appmeta/%s", title_id);
+    if (stat(p, &st) == 0) return 1;
 #else
     (void)title_id;
 #endif
@@ -481,8 +483,8 @@ static void installed_title_name(const char *title_id, char *out, size_t n)
 {
     out[0] = 0;
 #ifdef __PROSPERO__
-    static const char *const jp[] = { "/user/appmeta/%s/param.json", "/user/app/%s/sce_sys/param.json", NULL };
-    static const char *const sp[] = { "/user/appmeta/%s/param.sfo", "/user/app/%s/sce_sys/param.sfo", NULL };
+    static const char *const jp[] = { "/user/appmeta/%s/param.json", "/system_data/priv/appmeta/%s/param.json", "/user/app/%s/sce_sys/param.json", NULL };
+    static const char *const sp[] = { "/user/appmeta/%s/param.sfo", "/system_data/priv/appmeta/%s/param.sfo", "/user/app/%s/sce_sys/param.sfo", NULL };
     char p[128];
     if (!valid_title_id(title_id)) return;
     for (int i = 0; jp[i] && !out[0]; i++) {
