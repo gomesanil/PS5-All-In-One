@@ -16,15 +16,24 @@ static char g_file[FS_PATH_MAX];
 static char g_fav[FAV_MAX][FS_PATH_MAX];
 static int g_nfav;
 static long long g_limit;
+static char g_key[SETTINGS_KEY_MAX];  /* the TorBox key: saved, never sent to the page */
 
-static void body_locked(jb_t *b)
+/* secret: the file, with the key; otherwise /api/state, which only says whether there is one */
+static void body_locked(jb_t *b, int secret)
 {
     jb_printf(b, "{\"limit\":%lld,\"favorites\":[", g_limit);
     for (int i = 0; i < g_nfav; i++) {
         if (i) jb_printf(b, ",");
         jb_str(b, g_fav[i]);
     }
-    jb_printf(b, "]}");
+    jb_printf(b, "]");
+    if (secret && g_key[0]) {
+        jb_printf(b, ",\"torbox_key\":");
+        jb_str(b, g_key);
+    } else if (!secret) {
+        jb_printf(b, ",\"torbox\":%s", g_key[0] ? "true" : "false");
+    }
+    jb_printf(b, "}");
 }
 
 static void save_locked(void)
@@ -32,7 +41,7 @@ static void save_locked(void)
     jb_t b;
     char tmp[FS_PATH_MAX + 8];
     jb_init(&b);
-    body_locked(&b);
+    body_locked(&b, 1);
     snprintf(tmp, sizeof(tmp), "%s.tmp", g_file);
     FILE *f = b.failed ? NULL : fopen(tmp, "wb");
     int ok = f && fwrite(b.buf, 1, b.len, f) == b.len;
@@ -55,6 +64,7 @@ void settings_init(const char *state_dir)
     snprintf(g_file, sizeof(g_file), "%s/settings.json", state_dir);
     g_nfav = 0;
     g_limit = 0;
+    g_key[0] = 0;
     FILE *f = fopen(g_file, "rb");
     if (f) {
         size_t n = fread(buf, 1, sizeof(buf) - 1, f);
@@ -62,11 +72,12 @@ void settings_init(const char *state_dir)
         fclose(f);
         g_limit = json_num(buf, "limit", 0);
         if (g_limit < 0) g_limit = 0;
+        json_str(buf, "torbox_key", g_key, sizeof(g_key));
         for (p = json_get(buf, "favorites"); p && g_nfav < FAV_MAX && (p = json_next(p, &item)) != NULL;)
             if (json_str_at(item, g_fav[g_nfav], FS_PATH_MAX)) g_nfav++;
     }
     pthread_mutex_unlock(&g_lock);
-    log_line("settings: limit %lld bytes/s, %d favourite folder(s)", g_limit, g_nfav);
+    log_line("settings: limit %lld bytes/s, %d favourite folder(s), TorBox key %s", g_limit, g_nfav, g_key[0] ? "saved" : "none");
 }
 
 long long settings_limit(void)
@@ -129,10 +140,27 @@ void settings_path_changed(const char *from, const char *to)
     pthread_mutex_unlock(&g_lock);
 }
 
+int settings_torbox_key(char *out, size_t n)
+{
+    pthread_mutex_lock(&g_lock);
+    snprintf(out, n, "%s", g_key);
+    pthread_mutex_unlock(&g_lock);
+    return out[0] != 0;
+}
+
+void settings_set_torbox_key(const char *key)
+{
+    pthread_mutex_lock(&g_lock);
+    snprintf(g_key, sizeof(g_key), "%s", key);
+    save_locked();
+    pthread_mutex_unlock(&g_lock);
+    log_line("settings: TorBox key %s", key[0] ? "saved" : "removed");
+}
+
 void settings_json(jb_t *b)
 {
     pthread_mutex_lock(&g_lock);
     jb_printf(b, "\"settings\":");
-    body_locked(b);
+    body_locked(b, 0);
     pthread_mutex_unlock(&g_lock);
 }

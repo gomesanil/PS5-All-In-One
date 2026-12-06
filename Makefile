@@ -7,7 +7,7 @@ GEN := $(BUILD)/gen
 CC_HOST := clang
 HFLAGS := -std=c11 -Wall -Wextra -Werror -Wframe-larger-than=8192 -O1 -g -Isrc -I$(GEN) -D_DEFAULT_SOURCE
 
-CORE := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/history.c src/exhistory.c src/settings.c src/resolve.c src/dl.c
+CORE := src/util.c src/log.c src/json.c src/ui_text.c src/http.c src/fs.c src/history.c src/exhistory.c src/settings.c src/resolve.c src/torbox.c src/dl.c
 
 .PHONY: all ps5 test clean
 
@@ -48,6 +48,8 @@ test: $(DEPS_O)
 	./$(BUILD)/test_pkg
 	$(CC_HOST) $(HFLAGS) $(CORE) src/catch.c tests/test_catch.c -lpthread -o $(BUILD)/test_catch
 	./$(BUILD)/test_catch
+	$(CC_HOST) $(HFLAGS) $(CORE) tests/test_torbox.c -lpthread -o $(BUILD)/test_torbox
+	./$(BUILD)/test_torbox
 	@if command -v node > /dev/null; then node tests/test_curl.js; else echo 'test_curl: skipped, no node here'; fi
 	python3 tools/check_i18n.py
 

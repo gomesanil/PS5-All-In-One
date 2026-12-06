@@ -213,6 +213,9 @@ int http_opts_ok(const http_opts_t *o)
 typedef struct {
     const char *agent, *cookie, *auth;   /* the last two NULL when not sent */
     char referer[1024];                  /* "" when not sent */
+    const char *method;                  /* NULL for GET */
+    const char *type, *body;             /* Content-Type and body, NULL for none */
+    size_t body_len;
 } sent_t;
 
 /* What of opts goes to url: a redirect to another host gets no cookie and no login, and only the
@@ -603,7 +606,7 @@ static http_conn_t *open_once(const char *url, const char *range, int insecure, 
         conn_free(c);
         return NULL;
     }
-    c->req = sceHttpCreateRequestWithURL2(c->conn, "GET", url, 0);
+    c->req = sceHttpCreateRequestWithURL2(c->conn, h->method ? h->method : "GET", url, h->body ? h->body_len : 0);
     if (c->req < 0) {
         snprintf(info->error, sizeof(info->error), "the HTTP library refused the request (0x%08x)", (unsigned)c->req);
         conn_free(c);
@@ -613,7 +616,8 @@ static http_conn_t *open_once(const char *url, const char *range, int insecure, 
     if (h->cookie) sceHttpAddRequestHeader(c->req, "Cookie", h->cookie, HEADER_OVERWRITE);
     if (h->auth) sceHttpAddRequestHeader(c->req, "Authorization", h->auth, HEADER_OVERWRITE);
     if (h->referer[0]) sceHttpAddRequestHeader(c->req, "Referer", h->referer, HEADER_OVERWRITE);
-    r = sceHttpSendRequest(c->req, NULL, 0);
+    if (h->type) sceHttpAddRequestHeader(c->req, "Content-Type", h->type, HEADER_OVERWRITE);
+    r = sceHttpSendRequest(c->req, h->body, h->body ? h->body_len : 0);
     if (r < 0) {
         int ssl_err = 0;
         uint32_t detail = 0;
@@ -755,12 +759,17 @@ static http_conn_t *open_once(const char *url, const char *range, int insecure, 
     }
     freeaddrinfo(ai);
     char *req = malloc(REQ_MAX);
-    int n = !req ? -1 : snprintf(req, REQ_MAX, "GET %s%s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: %s\r\n%s%s%s%s%s%s%s%s%s%s%s%sConnection: close\r\n\r\n",
-                     *path == '/' ? "" : "/", path, (int)hl, h, sent->agent, range ? "Range: " : "", range ? range : "",
+    char body_hdr[200] = "";
+    if (sent->body)
+        snprintf(body_hdr, sizeof(body_hdr), "Content-Type: %s\r\nContent-Length: %zu\r\n", sent->type ? sent->type : "application/octet-stream",
+                 sent->body_len);
+    int n = !req ? -1 : snprintf(req, REQ_MAX, "%s %s%s HTTP/1.1\r\nHost: %.*s\r\nUser-Agent: %s\r\n%s%s%s%s%s%s%s%s%s%s%s%s%sConnection: close\r\n\r\n",
+                     sent->method ? sent->method : "GET", *path == '/' ? "" : "/", path, (int)hl, h, sent->agent, range ? "Range: " : "", range ? range : "",
                      range ? "\r\n" : "", sent->cookie ? "Cookie: " : "", sent->cookie ? sent->cookie : "", sent->cookie ? "\r\n" : "",
                      sent->auth ? "Authorization: " : "", sent->auth ? sent->auth : "", sent->auth ? "\r\n" : "",
-                     sent->referer[0] ? "Referer: " : "", sent->referer, sent->referer[0] ? "\r\n" : "");
-    int went = n > 0 && send(fd, req, (size_t)n, 0) == n;
+                     sent->referer[0] ? "Referer: " : "", sent->referer, sent->referer[0] ? "\r\n" : "", body_hdr);
+    int went = n > 0 && n < (int)REQ_MAX && send(fd, req, (size_t)n, 0) == n &&
+               (!sent->body || send(fd, sent->body, sent->body_len, 0) == (ssize_t)sent->body_len);
     free(req);
     if (!went) {
         snprintf(info->error, sizeof(info->error), "%s: send failed", host);
@@ -902,4 +911,34 @@ http_conn_t *http_get(const char *url, long long start, long long end, int insec
     }
     free(cur);
     return c;
+}
+
+int http_call(const char *method, const char *url, int insecure, const char *auth, const char *type, const char *body, size_t body_len,
+              char *out, size_t n, int *status, char *err, size_t errn)
+{
+    http_info_t info;
+    sent_t sent;
+    memset(&info, 0, sizeof(info));
+    memset(&sent, 0, sizeof(sent));
+    sent.agent = USER_AGENT;
+    sent.auth = auth && auth[0] ? auth : NULL;
+    sent.method = method;
+    sent.type = type;
+    sent.body = body;
+    sent.body_len = body_len;
+    out[0] = 0;
+    *status = 0;
+    http_conn_t *c = open_once(url, NULL, insecure, &sent, &info);
+    if (!c && info.cert_error && !insecure && retry_with_der()) c = open_once(url, NULL, insecure, &sent, &info);
+    if (!c) {
+        snprintf(err, errn, "%s", info.error);
+        return 0;
+    }
+    *status = c->status;
+    size_t got = 0;
+    int r;
+    while (got + 1 < n && (r = http_read(c, out + got, n - 1 - got)) > 0) got += (size_t)r;
+    out[got] = 0;
+    http_close(c);
+    return 1;
 }

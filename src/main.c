@@ -8,6 +8,7 @@
 #include "log.h"
 #include "pkg.h"
 #include "settings.h"
+#include "torbox.h"
 #include "ui_text.h"
 #include "util.h"
 #include "version.h"
@@ -234,6 +235,7 @@ int main(void)
     dl_set_page_opener(open_page);
     if (!dl_init(STATE_DIR)) log_line("main: the download queue did not start");
     if (!pkg_init(STATE_DIR)) log_line("main: the package installer did not start");
+    if (!tb_init(STATE_DIR)) log_line("main: TorBox did not start");
     log_step("starting the page");
     if (!web_init(PSDM_PORT, LOG_PATH)) log_line("main: the page did not start");
     log_step("installing the tile");
@@ -253,7 +255,7 @@ int main(void)
         /* A loop that ticks every 250 ms going silent for seconds means the console slept */
         if (now - last > GAP_MS) log_line("main: the loop stood still for %lld ms (rest mode?)", now - last);
         last = now;
-        if (now - awake >= AWAKE_MS && (dl_is_active() || fs_job_running() || pkg_is_active() || catch_is_active())) {
+        if (now - awake >= AWAKE_MS && (dl_is_active() || fs_job_running() || pkg_is_active() || catch_is_active() || tb_is_active())) {
             awake = now;
             keep_awake();
         }
@@ -262,6 +264,7 @@ int main(void)
     log_step("stopping");
     log_line("main: shutting down");
     catch_stop();
+    tb_stop();
     dl_stop();
     fs_stop();
     pkg_stop();

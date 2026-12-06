@@ -5,6 +5,7 @@
 #include "log.h"
 #include "resolve.h"
 #include "settings.h"
+#include "torbox.h"
 #include "ui_text.h"
 #include "util.h"
 
@@ -30,6 +31,7 @@
 #define SPACE_MARGIN  (16LL * 1024 * 1024)
 #define PAGE_MSG      "the link opens a web page, not a file"
 #define DEFAULT_CONNS 32
+#define MAX_REFRESH   3                     /* new links asked for in a run without progress */
 #define OPTS_MSG      "the cookie and the other headers must be one line each"
 
 enum { ST_QUEUED, ST_RUNNING, ST_PAUSED, ST_DONE, ST_FAILED };
@@ -685,7 +687,14 @@ static void finish_stopped(dl_t *d, int stop)
  * which a site's page link leads to: another place each time, so it is looked up at every start. 0 on an error. */
 static int probe(const char *url, int insecure, const http_opts_t *opts, char *link, char *final_url, http_info_t *info)
 {
-    if (!resolve_link(url, insecure, opts, link, HTTP_URL_MAX)) snprintf(link, HTTP_URL_MAX, "%s", url);
+    char err[192];
+    int tb = tb_file_link(url, link, HTTP_URL_MAX, err, sizeof(err));
+    if (tb < 0) {
+        memset(info, 0, sizeof(*info));
+        snprintf(info->error, sizeof(info->error), "%s", err);
+        return 0;
+    }
+    if (!tb && !resolve_link(url, insecure, opts, link, HTTP_URL_MAX)) snprintf(link, HTTP_URL_MAX, "%s", url);
     http_conn_t *c = http_get(link, 0, 0, insecure, opts, url, info, final_url, HTTP_URL_MAX);
     if (!c) return 0;
     if (!info->typed && info->status == 200) {
@@ -732,6 +741,28 @@ static void *look_main(void *arg)
     g_look_busy = 0;
     pthread_mutex_unlock(&g_lock);
     return NULL;
+}
+
+/* Between rounds, with no worker running: asks the site for the file's link again. 1 when the new one
+ * gives the same file. */
+static int refresh_link(dl_t *d)
+{
+    static char link[HTTP_URL_MAX], final_url[HTTP_URL_MAX];
+    char where[300];
+    http_info_t info;
+    if (d->stop || !probe(d->url, d->insecure, &d->opts, link, final_url, &info) || info.page) return 0;
+    long long size = info.status == 206 && info.range_total > 0 ? info.range_total : -1;
+    if (size != d->size) {
+        log_line("dl %d: a new link was asked for, but its size is %lld", d->id, size);
+        return 0;
+    }
+    pthread_mutex_lock(&g_lock);
+    snprintf(d->link, sizeof(d->link), "%s", link);
+    snprintf(d->final_url, sizeof(d->final_url), "%s", final_url);
+    pthread_mutex_unlock(&g_lock);
+    http_url_for_log(final_url, where, sizeof(where));
+    log_line("dl %d: the file's link was asked for again: %s", d->id, where);
+    return 1;
 }
 
 static void run(dl_t *d)
@@ -844,7 +875,7 @@ static void run(dl_t *d)
     long long done_at_start = d->done, last_save = now_ms();
     d->recv = d->done;
     long long samples_t[8], samples_b[8];
-    int ns = 0, rounds_idle = 0, nworkers = ranges ? d->conns : 1;
+    int ns = 0, rounds_idle = 0, refreshed = 0, nworkers = ranges ? d->conns : 1;
     for (;;) {
         long long round_start_done = d->done;
         for (int i = 0; i < nworkers; i++) {
@@ -893,6 +924,11 @@ static void run(dl_t *d)
         pthread_mutex_unlock(&g_lock);
         if (complete || d->stop) break;
         rounds_idle = d->done > round_start_done ? 0 : rounds_idle + 1;
+        /* A link the site gives at each start lasts some hours (TorBox: 3): a new one is asked for */
+        if (rounds_idle && refreshed < MAX_REFRESH && strcmp(d->url, d->link) && refresh_link(d)) {
+            refreshed++;
+            rounds_idle = 0;
+        }
         if (rounds_idle >= MAX_ROUNDS) break;
         nworkers = ranges ? (accepted > 0 ? accepted : 1) : 1;
         if (nworkers > d->conns) nworkers = d->conns;

@@ -5,6 +5,8 @@
 
 #include <stddef.h>
 
+#define SETTINGS_KEY_MAX 128
+
 /* Loads state_dir/settings.json. */
 void settings_init(const char *state_dir);
 
@@ -22,5 +24,11 @@ void settings_path_changed(const char *from, const char *to);
 
 /* "settings":{"limit","favorites":[...]} for /api/state. */
 void settings_json(jb_t *b);
+
+/* Copies the TorBox key ("" for none). Returns 1 when there is one. */
+int settings_torbox_key(char *out, size_t n);
+
+/* Saves the TorBox key; "" removes it. */
+void settings_set_torbox_key(const char *key);
 
 #endif /* SETTINGS_H */

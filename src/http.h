@@ -43,6 +43,12 @@ int http_roots_loaded(void);
 http_conn_t *http_get(const char *url, long long start, long long end, int insecure, const http_opts_t *opts,
                       const char *site, http_info_t *info, char *final_url, size_t final_n);
 
+/* One request to an API, without redirects: method, whether any certificate is accepted, the Authorization value (NULL for none), and a body
+ * of type (NULL for none). out gets the answer's body, cut at n - 1 bytes, whatever the status. Returns 1
+ * when there was an answer, with *status set; 0 with err set when there was none. */
+int http_call(const char *method, const char *url, int insecure, const char *auth, const char *type, const char *body, size_t body_len,
+              char *out, size_t n, int *status, char *err, size_t errn);
+
 /* 1 when both links have the same host and port, and b is not plain HTTP for an HTTPS a. */
 int http_same_site(const char *a, const char *b);
 

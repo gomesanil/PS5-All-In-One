@@ -70,7 +70,8 @@ EXTRACTIONS = [
 ]
 HISTORY = [{"id": 1, "state": "done", "name": "store.pkg", "path": "/data/homebrew/store.pkg", "size": 48 * 1024 ** 2, "time": int(START)}]
 CATCH = None
-SETTINGS = {"limit": 0, "favorites": ["/data/games"]}
+SETTINGS = {"limit": 0, "favorites": ["/data/games"], "torbox": False}
+TORBOX = []  # magnet links waiting for TorBox: adding, waiting (progress grows), then choose
 NEXT_ID = 4
 LOG = ["[12:00:00.000] main | PS5 Download Manager 0.1.0 (mock)"]
 
@@ -105,6 +106,16 @@ def tick():
         if CATCH["left"] < 112:
             CATCH.update(state="choose", files=[{"size": 2 * GB, "name": "game.part1.rar", "host": "cdn.example.org"},
                                                 {"size": 700 * 1024, "name": "installer.zip", "host": "ads.example.com"}])
+    for j in TORBOX:
+        if j["state"] == "adding":
+            j.update(state="waiting", size=3 * GB)
+        elif j["state"] == "waiting":
+            j["progress"] = min(1.0, j["progress"] + 0.08)
+            j["speed"] = 80 * 1024 * 1024
+            if j["progress"] >= 1:
+                j.update(state="choose", speed=0, files=[{"id": 0, "size": 2 * GB, "name": "game.part1.rar"},
+                                                         {"id": 1, "size": GB, "name": "game.part2.rar"},
+                                                         {"id": 2, "size": 1200, "name": "readme.txt"}])
     global JOB
     if JOB and JOB["state"] == "running":
         JOB["done"] = min(JOB["total"], JOB["done"] + max(1, JOB["total"] // 6))
@@ -175,7 +186,7 @@ class H(BaseHTTPRequestHandler):
                 if any(x in (self.headers.get("User-Agent") or "") for x in ("iPhone", "Android", "Mobile")):
                     PHONE = time.time()
                 return self.send(200, {"version": "0.1.0", "build": 1, "lang": "pt", "uptime": int(time.time() - START),
-                                       "roots_loaded": 121, "phone": time.time() - PHONE < 6, "address": f"http://192.168.100.14:{self.server.server_port}", "downloads": DOWNLOADS, "settings": SETTINGS, "catch": CATCH, "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
+                                       "roots_loaded": 121, "phone": time.time() - PHONE < 6, "address": f"http://192.168.100.14:{self.server.server_port}", "downloads": DOWNLOADS, "settings": SETTINGS, "catch": CATCH, "torbox": TORBOX, "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
             if u.path == "/api/log":
                 text = "\n".join(LOG) + "\n"
                 return self.send(200, text, "text/plain", {"X-Log-Offset": str(len(text))})
@@ -195,7 +206,7 @@ class H(BaseHTTPRequestHandler):
     def do_DELETE(self):
         with LOCK:
             did = int(self.path.rsplit("/", 1)[1])
-            items = {"history": HISTORY, "extractions": EXTRACTIONS, "pkg": INSTALLS}.get(self.path.split("/")[2], DOWNLOADS)
+            items = {"history": HISTORY, "extractions": EXTRACTIONS, "pkg": INSTALLS, "torbox": TORBOX}.get(self.path.split("/")[2], DOWNLOADS)
             items[:] = [d for d in items if d["id"] != did]
         self.send(200, {"ok": True})
 
@@ -274,6 +285,29 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"ok": True})
             if u.path == "/api/catch/pick":
                 CATCH.update(state="added", files=[])
+                return self.send(200, {"ok": True})
+            if u.path == "/api/torbox/key":
+                key = b.get("key", "")
+                if key and len(key) < 8:
+                    return self.send(400, {"ok": False, "error": "TorBox did not accept this key"})
+                SETTINGS["torbox"] = bool(key)
+                return self.send(200, {"ok": True})
+            if u.path == "/api/torbox":
+                if not SETTINGS["torbox"]:
+                    return self.send(400, {"ok": False, "error": "a magnet link needs a TorBox key: save yours in the TorBox box"})
+                name = parse_qs(urlparse(b.get("magnet", "")).query).get("dn", [""])[0]
+                TORBOX.append({"id": NEXT_ID, "name": name, "state": "adding", "progress": 0, "size": 0, "speed": 0, "error": "", "files": []})
+                NEXT_ID += 1
+                return self.send(200, {"ok": True})
+            if u.path == "/api/torbox/pick":
+                j = next((x for x in TORBOX if x["id"] == b.get("id")), None)
+                for f in (j["files"] if j else []):
+                    if f["id"] in b.get("files", []):
+                        DOWNLOADS.append({"id": NEXT_ID, "name": f["name"], "host": "api.torbox.app", "dir": b.get("dir", "/data"),
+                                          "state": "queued", "size": f["size"], "done": 0, "speed": 0, "avg": 0, "eta": -1, "conns": 4,
+                                          "active": 0, "accepted": 0, "refused": 0, "ranges": True, "insecure": True, "cert_error": False, "error": ""})
+                        NEXT_ID += 1
+                TORBOX[:] = [x for x in TORBOX if x is not j]
                 return self.send(200, {"ok": True})
             if u.path == "/api/settings":
                 SETTINGS["limit"] = b["limit"]

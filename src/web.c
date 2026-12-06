@@ -10,6 +10,7 @@
 #include "log.h"
 #include "pkg.h"
 #include "settings.h"
+#include "torbox.h"
 #include "ui_text.h"
 #include "util.h"
 #include "version.h"
@@ -137,6 +138,8 @@ static void send_state(int fd, const char *head)
     fs_job_json(&b);
     jb_printf(&b, ",");
     catch_json(&b);
+    jb_printf(&b, ",");
+    tb_json(&b);
     jb_printf(&b, "}");
     respond_json(fd, 200, &b);
     jb_free(&b);
@@ -366,6 +369,35 @@ static void api_catch(int fd, const char *rest, const char *body)
     }
 }
 
+static void api_torbox(int fd, const char *method, const char *rest, const char *body)
+{
+    static char magnet[4096];
+    char err[192] = "", dir[FS_PATH_MAX], key[256] = "";
+    if (!rest[0] && !strcmp(method, "POST")) {
+        int ok = json_str(body, "magnet", magnet, sizeof(magnet)) && json_str(body, "dir", dir, sizeof(dir));
+        respond_result(fd, ok && tb_add(magnet, dir, err, sizeof(err)), err[0] ? err : "magnet and dir are required");
+        memset(magnet, 0, sizeof(magnet));
+    } else if (!strcmp(rest, "/key") && !strcmp(method, "POST")) {
+        int ok = json_str(body, "key", key, sizeof(key));
+        if (ok && !key[0]) settings_set_torbox_key("");
+        else if (ok && (ok = tb_check_key(key, err, sizeof(err))) != 0) settings_set_torbox_key(key);
+        respond_result(fd, ok, err[0] ? err : "key is required");
+        memset(key, 0, sizeof(key));
+    } else if (!strcmp(rest, "/pick") && !strcmp(method, "POST")) {
+        static int ids[TB_MAX_FILES];
+        int n = 0;
+        const char *item;
+        const char *p = json_get(body, "files");
+        if (p && *p != '[') p = NULL;
+        while (p && n < TB_MAX_FILES && (p = json_next(p, &item)) != NULL) ids[n++] = atoi(item);
+        respond_result(fd, tb_pick((int)json_num(body, "id", 0), ids, n, err, sizeof(err)), err);
+    } else if (rest[0] == '/' && !strcmp(method, "DELETE")) {
+        respond_result(fd, tb_remove(atoi(rest + 1)), "no such magnet link");
+    } else {
+        respond(fd, 404, "text/plain", NULL, "not found", 9);
+    }
+}
+
 /* Reads the request: head, then a body of Content-Length bytes. Returns the head length or 0. */
 static size_t read_request(int fd, char *head, char **body)
 {
@@ -471,6 +503,8 @@ static void handle(int fd)
         api_pkg(fd, method, target[8] ? target + 9 : "", body);
     } else if (!strncmp(target, "/api/catch", 10) && !strcmp(method, "POST")) {
         api_catch(fd, target + 10, body);
+    } else if (!strncmp(target, "/api/torbox", 11) && (target[11] == 0 || target[11] == '/')) {
+        api_torbox(fd, method, target + 11, body);
     } else if (!strncmp(target, "/api/fs/", 8)) {
         api_fs(fd, method, target + 8, query, body);
     } else if (!strcmp(target, "/api/settings") && !strcmp(method, "POST")) {

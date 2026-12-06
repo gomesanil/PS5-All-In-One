@@ -235,6 +235,8 @@ select option { background: #0f172a; color: #f1f5ff; }
 .dl { border-top: 1px solid var(--line); padding: 18px 0; }
 .dl:first-child { border-top: 0; padding-top: 0; }
 .dl:last-child { padding-bottom: 0; }
+#tb-list .dl:last-child { padding-bottom: 18px; }
+#tb-list:not(:empty) + #dl-list .dl:first-child { border-top: 1px solid var(--line); padding-top: 18px; }
 .dl .name { font-weight: 600; font-size: 1.02em; word-break: break-all; color: #fff; }
 .badge {
   display: inline-flex; align-items: center; gap: 6px;
@@ -530,10 +532,15 @@ footer .support-foot { color: #f9a8d4; }
           <div class="row" style="margin-top:16px"><button class="btn primary" id="start" data-t="download" style="width:100%"></button></div>
           <p class="msg" id="add-msg" hidden></p>
         </div>
+        <div class="card" id="tb-card">
+          <h2>TorBox</h2>
+          <div id="tb-key"></div>
+        </div>
       </div>
       <div class="dl-main">
         <div class="card">
           <h2 data-t="downloads"></h2>
+          <div id="tb-list"></div>
           <div id="dl-list"></div>
         </div>
         <div class="card">
@@ -688,6 +695,15 @@ const I18N = {
     catch_failed_nothing: "No file link appeared in 2 minutes. Try again and press the site's download button on the TV.",
     catch_failed_download: "A link appeared, but the site did not give the file to the PS5 Download Manager. Use \"New link\".",
     catch_stop: "Stop", catch_take: "Download this one",
+    tb_hint: "Paste a magnet link in the box above and TorBox downloads the torrent for the PS5. It needs your TorBox API key: torbox.app, Settings, API key.",
+    tb_key: "TorBox API key", tb_save: "Save key", tb_saved: "TorBox key saved. Paste a magnet link in the box above.", tb_remove_key: "Remove key",
+    tb_key_ok: "Key accepted.", tb_need_key: "A magnet link needs your TorBox key. Save it in the TorBox box.",
+    tb_added: "Sent to TorBox. The files download here when TorBox has them.", tb_magnet: "Magnet link",
+    tb_st_adding: "Sending to TorBox", tb_st_waiting: "In TorBox", tb_st_choose: "Choose", tb_st_failed: "Failed",
+    tb_in: "TorBox has", tb_choose: "Which files do you want?", tb_take: "Download the ticked files", tb_none: "Tick at least one file.",
+    tb_retrying: "TorBox did not answer. Trying again. ({error})", tb_remove: "Remove",
+    tb_bad_key: "TorBox did not accept this key.", tb_not_key: "This is not a TorBox key. It is at torbox.app, Settings, API key.",
+    tb_gone: "This torrent is no longer in your TorBox account.",
     catch_choose_earlier: "This file has the name and size of one you downloaded before. It may be from the last page you opened. Is it the one you want?",
     catch_earlier: "downloaded before",
     lang_name: "English",
@@ -764,6 +780,15 @@ const I18N = {
     catch_failed_nothing: "Nenhum link de arquivo apareceu em 2 minutos. Tente de novo e aperte o botão de baixar do site na TV.",
     catch_failed_download: "Um link apareceu, mas o site não entregou o arquivo ao PS5 Download Manager. Use \"Novo link\".",
     catch_stop: "Parar", catch_take: "Baixar este",
+    tb_hint: "Cole um link magnet na caixa acima e o TorBox baixa o torrent para o PS5. Precisa da sua chave da API do TorBox: torbox.app, Settings, API key.",
+    tb_key: "Chave da API do TorBox", tb_save: "Salvar chave", tb_saved: "Chave do TorBox salva. Cole um link magnet na caixa acima.", tb_remove_key: "Remover chave",
+    tb_key_ok: "Chave aceita.", tb_need_key: "Um link magnet precisa da sua chave do TorBox. Salve ela na caixa do TorBox.",
+    tb_added: "Enviado ao TorBox. Os arquivos são baixados aqui quando o TorBox terminar.", tb_magnet: "Link magnet",
+    tb_st_adding: "Enviando ao TorBox", tb_st_waiting: "No TorBox", tb_st_choose: "Escolha", tb_st_failed: "Falhou",
+    tb_in: "O TorBox tem", tb_choose: "Quais arquivos você quer?", tb_take: "Baixar os marcados", tb_none: "Marque pelo menos um arquivo.",
+    tb_retrying: "O TorBox não respondeu. Tentando de novo. ({error})", tb_remove: "Remover",
+    tb_bad_key: "O TorBox não aceitou essa chave.", tb_not_key: "Isso não é uma chave do TorBox. Ela fica em torbox.app, Settings, API key.",
+    tb_gone: "Este torrent não está mais na sua conta do TorBox.",
     catch_choose_earlier: "Este arquivo tem o nome e o tamanho de um que você já baixou. Ele pode ser da última página que você abriu. É este que você quer?",
     catch_earlier: "já baixado",
     lang_name: "Português",
@@ -796,6 +821,7 @@ function applyLang() {
   $("lang").value = lang;
   document.querySelectorAll("[data-t]").forEach(function (e) { e.textContent = t(e.getAttribute("data-t")); });
   renderDownloads(); renderHistory(); renderExtractions(); renderFs(); renderPkg(); renderCatch(); settingsShown = ""; renderSettings();
+  tbKeyShown = tbListShown = ""; renderTorbox();
 }
 
 function fmtBytes(n) {
@@ -1090,7 +1116,7 @@ async function poll() {
     if (!langFromUser && state.lang && state.lang !== lang) { lang = state.lang; applyLang(); }
     $("ver").textContent = "v" + state.version;
     renderPhone();
-    renderDownloads(); renderJob(); renderSettings(); renderCatch();
+    renderDownloads(); renderJob(); renderSettings(); renderCatch(); renderTorbox();
     if (tab === "dl") { loadHistory(); loadExtractions(); }
     if (tab === "pkg") loadPkg();
   } catch (e) {
@@ -1222,11 +1248,14 @@ $("start").onclick = async function () {
   const url = $("url").value.trim();
   if (!url) { addMsg(t("need_url"), true); return; }
   if (!dlFolder) { addMsg(t("need_folder"), true); return; }
+  const magnet = /^magnet:/i.test(url);
+  if (magnet && state && state.settings && !state.settings.torbox) { addMsg(t("tb_need_key"), true); return; }
   $("start").disabled = true;
   try {
-    await api("POST", "/api/downloads", Object.assign({ dir: dlFolder, connections: parseInt($("conns").value, 10) }, readLink(url)));
+    if (magnet) await api("POST", "/api/torbox", { magnet: url, dir: dlFolder });
+    else await api("POST", "/api/downloads", Object.assign({ dir: dlFolder, connections: parseInt($("conns").value, 10) }, readLink(url)));
     $("url").value = "";
-    addMsg(t("added"), false);
+    addMsg(t(magnet ? "tb_added" : "added"), false);
     setTimeout(function () { addMsg(""); }, 3000);
     poll();
   } catch (e) { addMsg(e.message, true); }
@@ -1246,7 +1275,7 @@ function renderDownloads() {
   const list = $("dl-list"); if (!list) return;
   list.innerHTML = "";
   const items = state && state.downloads ? state.downloads.filter(function (d) { return d.state !== "done"; }).reverse() : [];
-  if (!items.length) { list.appendChild(el("p", "empty", t("no_downloads"))); return; }
+  if (!items.length) { if (!(state && state.torbox && state.torbox.length)) list.appendChild(el("p", "empty", t("no_downloads"))); return; }
   items.forEach(function (d) {
     const box = el("div", "dl");
     const title = el("div", "name", d.name || d.host);
@@ -1292,6 +1321,77 @@ function renderDownloads() {
         });
       }, "danger"));
     }
+    box.appendChild(a);
+    list.appendChild(box);
+  });
+}
+
+/* ---------- TorBox ---------- */
+let tbKeyShown = "", tbListShown = "";
+const tbUnticked = {};
+function renderTorbox() {
+  if (!state || !state.settings) return;
+  const has = !!state.settings.torbox, nowKey = lang + has;
+  if (nowKey !== tbKeyShown) {
+    tbKeyShown = nowKey;
+    const box = $("tb-key"); box.innerHTML = "";
+    if (has) {
+      box.appendChild(el("p", "msg ok", t("tb_saved")));
+      const a = el("div", "actions");
+      a.appendChild(actionBtn(t("tb_remove_key"), function () { act(function () { return api("POST", "/api/torbox/key", { key: "" }); }); }));
+      box.appendChild(a);
+    } else {
+      box.appendChild(el("p", "hint", t("tb_hint")));
+      const input = el("input"); input.type = "password"; input.autocomplete = "off"; input.placeholder = t("tb_key"); input.setAttribute("aria-label", t("tb_key"));
+      box.appendChild(input);
+      const msg = el("p", "msg"); msg.hidden = true;
+      const a = el("div", "actions");
+      a.appendChild(actionBtn(t("tb_save"), async function () {
+        const key = input.value.trim(); if (!key) return;
+        this.disabled = true;
+        try { await api("POST", "/api/torbox/key", { key: key }); msg.className = "msg ok"; msg.textContent = t("tb_key_ok"); }
+        catch (e) { msg.className = "msg bad"; msg.textContent = errText(e.message); }
+        msg.hidden = false; this.disabled = false; poll();
+      }, "primary"));
+      box.appendChild(a); box.appendChild(msg);
+    }
+  }
+  const jobs = state.torbox || [], nowList = lang + JSON.stringify(jobs);
+  if (nowList === tbListShown) return;
+  tbListShown = nowList;
+  const list = $("tb-list"); list.innerHTML = "";
+  const badge = { adding: "queued", waiting: "running", choose: "paused", failed: "failed" };
+  jobs.forEach(function (j) {
+    const box = el("div", "dl"), id = j.id;
+    const title = el("div", "name", j.name || t("tb_magnet"));
+    title.appendChild(el("span", "badge " + badge[j.state], t("tb_st_" + j.state)));
+    box.appendChild(title);
+    if (j.state === "waiting") {
+      const pct = Math.min(100, j.progress * 100);
+      const bar = el("div", "bar running"), fill = el("div"); fill.style.width = pct + "%"; bar.appendChild(fill); box.appendChild(bar);
+      const stats = el("div", "stats");
+      stats.appendChild(stat(t("tb_in"), pct.toFixed(1) + "%" + (j.size > 0 ? " · " + fmtBytes(j.size) : "")));
+      if (j.speed > 0) stats.appendChild(stat(t("speed"), fmtSpeed(j.speed)));
+      box.appendChild(stats);
+      if (j.error) box.appendChild(el("p", "msg bad", t("tb_retrying", { error: j.error })));
+    }
+    if (j.state === "failed" && j.error) box.appendChild(el("p", "msg bad", errText(j.error)));
+    const a = el("div", "actions");
+    if (j.state === "choose") {
+      const off = tbUnticked[id] || (tbUnticked[id] = {});
+      box.appendChild(el("p", "", t("tb_choose")));
+      j.files.forEach(function (f) {
+        const row = el("label", "check"), c = el("input"); c.type = "checkbox"; c.checked = !off[f.id];
+        c.onchange = function () { off[f.id] = !c.checked; };
+        row.appendChild(c); row.appendChild(el("span", "", f.name + " · " + fmtBytes(f.size))); box.appendChild(row);
+      });
+      a.appendChild(actionBtn(t("tb_take"), function () {
+        const ids = j.files.filter(function (f) { return !off[f.id]; }).map(function (f) { return f.id; });
+        if (!ids.length) { modal({ title: t("tb_none"), no: null }); return; }
+        act(function () { return api("POST", "/api/torbox/pick", { id: id, files: ids }); });
+      }, "primary"));
+    }
+    a.appendChild(actionBtn(t("tb_remove"), function () { act(function () { return api("DELETE", "/api/torbox/" + id); }); }));
     box.appendChild(a);
     list.appendChild(box);
   });
@@ -1420,7 +1520,9 @@ async function installPkgs(asked) {
 /* The PS5 says these in English; the page says them in the user's language */
 function errText(s) {
   const m = /^not enough space(?: on the PS5)?: needs (.+), (.+) free$/.exec(s || "");
-  return m ? t("no_space", { need: m[1], free: m[2] }) : s;
+  const own = { "TorBox did not accept this key": "tb_bad_key", "this is not a TorBox key: it is in the TorBox settings, under API key": "tb_not_key",
+    "the torrent is no longer in the TorBox account": "tb_gone" };
+  return m ? t("no_space", { need: m[1], free: m[2] }) : own[s] ? t(own[s]) : s;
 }
 /* What is left on the console after installing p, and whether it fits */
 function pkgRoom(p) {
