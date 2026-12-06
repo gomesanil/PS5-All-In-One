@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PS5 Download Manager</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230070f3' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5'/%3E%3Cpath d='M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2'/%3E%3C/svg%3E">
 <style>
 :root {
   --bg-deep: #060a14;
@@ -25,18 +26,73 @@
   --bar-bg: rgba(255, 255, 255, .09);
   --focus-ring: #ffffff;
   --focus-glow: rgba(56, 189, 248, .65);
+  --bg-grad: radial-gradient(ellipse 80% 50% at 15% -10%, var(--bg-glow-1), transparent 60%), radial-gradient(ellipse 65% 45% at 88% 8%, var(--bg-glow-2), transparent 55%), linear-gradient(180deg, #070c18 0%, #060a14 45%, #04070e 100%);
+  --hdr-bg: rgba(8, 13, 25, .86);
+  --input-bg: rgba(5, 9, 20, .72);
+  --opt-bg: #0f172a;
+  --modal-bg: linear-gradient(180deg, #162038 0%, #0f1628 100%);
+  --log-bg: rgba(3, 6, 14, .85);
+  --log-ink: #b8c7e0;
+  --list-bg: rgba(5, 9, 20, .45);
+  --bar-sticky: rgba(13, 19, 35, .94);
+  --title-ink: #ffffff;
+  --accent-ink: #38bdf8;
+  --badge-run: #7dd3fc;
+  --badge-done: #6ee7b7;
+  --badge-bad: #fca5a5;
+  --badge-warn: #fde68a;
+  --support-ink: #fbcfe8;
+  --support-foot: #f9a8d4;
+  --support-bg: rgba(244, 114, 182, .12);
+  --support-bg-hover: rgba(244, 114, 182, .22);
+  --support-line: rgba(244, 114, 182, .45);
   color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg-deep: #f1f5f9;
+  --bg-glow-1: rgba(0, 112, 243, .10);
+  --bg-glow-2: rgba(14, 165, 233, .08);
+  --surface: rgba(255, 255, 255, .92);
+  --surface-soft: rgba(15, 23, 42, .05);
+  --surface-soft-hover: rgba(15, 23, 42, .10);
+  --ink: #0f172a;
+  --ink-dim: #475569;
+  --ink-mute: #64748b;
+  --line: rgba(15, 23, 42, .12);
+  --line-bright: rgba(0, 112, 243, .38);
+  --bar-bg: rgba(15, 23, 42, .10);
+  --focus-ring: #0070f3;
+  --focus-glow: rgba(0, 112, 243, .28);
+  --bg-grad: radial-gradient(ellipse 80% 50% at 15% -10%, var(--bg-glow-1), transparent 60%), radial-gradient(ellipse 65% 45% at 88% 8%, var(--bg-glow-2), transparent 55%), linear-gradient(180deg, #f8fafc 0%, #f1f5f9 60%, #e8eef6 100%);
+  --hdr-bg: rgba(255, 255, 255, .88);
+  --input-bg: #ffffff;
+  --opt-bg: #ffffff;
+  --modal-bg: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  --log-bg: #0f172a;
+  --log-ink: #e2e8f0;
+  --list-bg: rgba(255, 255, 255, .75);
+  --bar-sticky: rgba(248, 250, 252, .95);
+  --title-ink: #0f172a;
+  --accent-ink: #0369a1;
+  --badge-run: #0369a1;
+  --badge-done: #047857;
+  --badge-bad: #b91c1c;
+  --badge-warn: #b45309;
+  --support-ink: #be185d;
+  --support-foot: #be185d;
+  --support-bg: rgba(236, 72, 153, .11);
+  --support-bg-hover: rgba(236, 72, 153, .20);
+  --support-line: rgba(219, 39, 119, .35);
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--bg-deep); }
 body {
+  min-height: 100vh;
   color: var(--ink);
   font: 16px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
-  background:
-    radial-gradient(ellipse 80% 50% at 15% -10%, var(--bg-glow-1), transparent 60%),
-    radial-gradient(ellipse 65% 45% at 88% 8%, var(--bg-glow-2), transparent 55%),
-    linear-gradient(180deg, #070c18 0%, #060a14 45%, #04070e 100%);
-  background-attachment: fixed;
+  background: var(--bg-grad);
+  background-repeat: no-repeat;
 }
 @media (min-width: 1400px) { body { font-size: 19px; } }
 .tv { font-size: 20px; }
@@ -50,7 +106,7 @@ body {
 
 header {
   position: sticky; top: 0; z-index: 20;
-  background: rgba(8, 13, 25, .86);
+  background: var(--hdr-bg);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border-bottom: 1px solid var(--line);
@@ -100,16 +156,21 @@ nav button.sel {
 nav button.sel svg { opacity: 1; }
 
 .head-right { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
+.theme-btn {
+  background: var(--surface-soft); border: 1px solid var(--line); border-radius: 999px;
+  padding: 6px 11px; font-size: .9em; color: var(--ink); cursor: pointer; line-height: 1.2;
+}
+.theme-btn:hover { background: var(--surface-soft-hover); border-color: var(--line-bright); }
 .lang-sel {
   width: auto;
-  background: rgba(255, 255, 255, .07);
+  background: var(--surface-soft);
   border: 1px solid var(--line);
   border-radius: 999px;
   padding: 6px 14px;
   font-size: .86em; font-weight: 600;
   color: var(--ink); cursor: pointer;
 }
-.lang-sel option { background: #11182b; color: #f1f5ff; }
+.lang-sel option { background: var(--opt-bg); color: var(--ink); }
 
 main { max-width: 1360px; margin: 0 auto; padding: 22px 24px 56px; }
 .card {
@@ -120,11 +181,14 @@ main { max-width: 1360px; margin: 0 auto; padding: 22px 24px 56px; }
   border-radius: 20px;
   padding: 22px;
   margin-bottom: 18px;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .06);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .18), inset 0 1px 0 rgba(255, 255, 255, .06);
 }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.card-head h2 { margin: 0; }
+.card-head .actions { margin: 0; }
 h2 {
   font-size: 1.05em; font-weight: 600; letter-spacing: -.01em;
-  margin: 0 0 16px; color: #fff;
+  margin: 0 0 16px; color: var(--title-ink);
   display: flex; align-items: center; gap: 10px;
 }
 .card h2::before {
@@ -147,12 +211,12 @@ label { display: block; font-weight: 600; font-size: .84em; color: var(--ink-dim
 label:first-of-type { margin-top: 0; }
 input[type=text], input[type=password], select, textarea {
   width: 100%; font: inherit; color: var(--ink);
-  background: rgba(5, 9, 20, .72); border: 1px solid var(--line); border-radius: 12px;
+  background: var(--input-bg); border: 1px solid var(--line); border-radius: 12px;
   padding: 11px 14px; transition: border-color .18s, background .18s;
 }
 input:hover, select:hover, textarea:hover { border-color: var(--line-bright); }
 textarea { min-height: 52px; resize: vertical; word-break: break-all; }
-select option { background: #0f172a; color: #f1f5ff; }
+select option { background: var(--opt-bg); color: var(--ink); }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row > .grow { flex: 1; min-width: 0; }
 
@@ -175,8 +239,8 @@ select option { background: #0f172a; color: #f1f5ff; }
   background: linear-gradient(135deg, #107eff 0%, #3b9eff 100%);
   box-shadow: 0 8px 26px rgba(0, 112, 243, .55);
 }
-.btn.danger { color: #fca5a5; border-color: rgba(248, 113, 113, .28); background: rgba(248, 113, 113, .08); }
-.btn.danger:hover:not(:disabled) { background: rgba(248, 113, 113, .18); border-color: rgba(248, 113, 113, .55); color: #fff; }
+.btn.danger { color: var(--badge-bad); border-color: rgba(248, 113, 113, .35); background: rgba(248, 113, 113, .10); }
+.btn.danger:hover:not(:disabled) { background: rgba(248, 113, 113, .22); border-color: rgba(248, 113, 113, .6); color: var(--title-ink); }
 .btn.small { padding: 7px 14px; font-size: .84em; }
 
 .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin-top: 12px; color: var(--ink); cursor: pointer; }
@@ -206,8 +270,8 @@ select option { background: #0f172a; color: #f1f5ff; }
 .room-grid b { font-family: ui-monospace, Consolas, monospace; }
 .folder {
   font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .88em;
-  padding: 11px 14px; background: rgba(5, 9, 20, .72); border: 1px solid var(--line);
-  border-radius: 12px; word-break: break-all; color: var(--ps-cyan);
+  padding: 11px 14px; background: var(--input-bg); border: 1px solid var(--line);
+  border-radius: 12px; word-break: break-all; color: var(--accent-ink);
 }
 
 #job {
@@ -227,23 +291,23 @@ select option { background: #0f172a; color: #f1f5ff; }
 #tb-card summary { cursor: pointer; font-weight: 600; color: var(--ink); }
 #tb-card[open] summary { margin-bottom: 12px; }
 #tb-list:not(:empty) + #dl-list .dl:first-child { border-top: 1px solid var(--line); padding-top: 18px; }
-.dl .name { font-weight: 600; font-size: 1.02em; word-break: break-all; color: #fff; }
+.dl .name { font-weight: 600; font-size: 1.02em; word-break: break-all; color: var(--title-ink); }
 .badge {
   display: inline-flex; align-items: center; gap: 6px;
   font-size: .72em; font-weight: 700; padding: 3px 10px; border-radius: 999px;
-  background: rgba(255, 255, 255, .08); color: var(--ink-dim);
+  background: var(--surface-soft); color: var(--ink-dim);
   margin-left: 8px; vertical-align: middle; text-transform: uppercase; letter-spacing: .05em;
-  border: 1px solid rgba(255, 255, 255, .1);
+  border: 1px solid var(--line);
 }
-.badge.running, .badge.installing { color: #7dd3fc; background: rgba(0, 112, 243, .22); border-color: rgba(56, 189, 248, .4); }
+.badge.running, .badge.installing { color: var(--badge-run); background: rgba(0, 112, 243, .14); border-color: rgba(56, 189, 248, .4); }
 .badge.running::before, .badge.installing::before {
   content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ps-cyan);
   box-shadow: 0 0 8px var(--ps-cyan); animation: hz-blink 1.4s ease-in-out infinite;
 }
 @keyframes hz-blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-.badge.done { color: #6ee7b7; background: rgba(52, 211, 153, .16); border-color: rgba(52, 211, 153, .35); }
-.badge.failed, .badge.deleted, .badge.cancelled { color: #fca5a5; background: rgba(248, 113, 113, .15); border-color: rgba(248, 113, 113, .35); }
-.badge.paused, .badge.missing, .badge.unknown, .badge.waiting { color: #fde68a; background: rgba(251, 191, 36, .14); border-color: rgba(251, 191, 36, .35); }
+.badge.done { color: var(--badge-done); background: rgba(52, 211, 153, .14); border-color: rgba(52, 211, 153, .35); }
+.badge.failed, .badge.deleted, .badge.cancelled { color: var(--badge-bad); background: rgba(248, 113, 113, .13); border-color: rgba(248, 113, 113, .35); }
+.badge.paused, .badge.missing, .badge.unknown, .badge.waiting { color: var(--badge-warn); background: rgba(251, 191, 36, .14); border-color: rgba(251, 191, 36, .35); }
 
 .bar { height: 8px; border-radius: 999px; background: var(--bar-bg); overflow: hidden; margin: 12px 0 10px; position: relative; }
 .bar > div {
@@ -266,7 +330,7 @@ select option { background: #0f172a; color: #f1f5ff; }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; font-size: .88em; font-variant-numeric: tabular-nums; }
 .stats b { display: block; font-size: .74em; color: var(--ink-mute); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-.speed { font-size: 1.32em; font-weight: 700; color: var(--ps-cyan); text-shadow: 0 0 18px rgba(56, 189, 248, .4); }
+.speed { font-size: 1.32em; font-weight: 700; color: var(--accent-ink); text-shadow: 0 0 18px rgba(56, 189, 248, .25); }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .empty { color: var(--ink-mute); text-align: center; padding: 26px 12px; margin: 0; }
 
@@ -291,20 +355,20 @@ select option { background: #0f172a; color: #f1f5ff; }
   font-family: ui-monospace, Consolas, monospace; font-size: .92em; word-break: break-all;
   margin: 10px 0 8px; color: var(--ink-dim); display: flex; align-items: center; flex-wrap: wrap; gap: 2px;
 }
-.path button { border: 0; background: transparent; color: var(--ps-cyan); font: inherit; padding: 4px 6px; border-radius: 8px; cursor: pointer; }
+.path button { border: 0; background: transparent; color: var(--accent-ink); font: inherit; padding: 4px 6px; border-radius: 8px; cursor: pointer; }
 .path button:hover:not(:disabled) { background: rgba(56, 189, 248, .12); }
-.path button:disabled { color: #fff; cursor: default; font-weight: 700; }
+.path button:disabled { color: var(--title-ink); cursor: default; font-weight: 700; }
 
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .bar-actions {
   position: sticky; top: 68px; z-index: 6;
-  background: rgba(13, 19, 35, .94); backdrop-filter: blur(12px);
+  background: var(--bar-sticky); backdrop-filter: blur(12px);
   padding: 8px 4px 4px; margin: 0 -4px; border-radius: 12px;
 }
-.bar-actions .count { align-self: center; margin-right: 6px; color: var(--ps-cyan); font-size: .92em; }
+.bar-actions .count { align-self: center; margin-right: 6px; color: var(--accent-ink); font-size: .92em; }
 .check.all { margin: 4px 0 10px 12px; }
 
-.list { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: rgba(5, 9, 20, .45); }
+.list { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--list-bg); }
 .item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); cursor: pointer; transition: background .15s; }
 .item:first-child { border-top: 0; }
 .item:hover { background: rgba(255, 255, 255, .06); }
@@ -325,14 +389,14 @@ select option { background: #0f172a; color: #f1f5ff; }
   border-radius: 12px; background: rgba(255, 255, 255, .04); margin-top: 6px;
   border: 1px solid var(--line);
 }
-.pkgs li span { flex: 1; min-width: 0; word-break: break-all; font-size: .9em; display: flex; align-items: center; gap: 8px; }
+.pkgs li > span { flex: 1; min-width: 0; word-break: break-all; font-size: .9em; display: flex; align-items: center; gap: 8px; }
 .pkg-ic { width: 18px; height: 18px; display: inline-flex; flex: none; color: #a78bfa; }
 .pkg-ic svg { width: 100%; height: 100%; }
 
 pre.log {
   margin: 0; max-height: 68vh; overflow: auto; padding: 14px;
-  background: rgba(3, 6, 14, .85); border: 1px solid var(--line); border-radius: 14px;
-  font: 12.5px/1.5 ui-monospace, Consolas, monospace; color: #b8c7e0;
+  background: var(--log-bg); border: 1px solid var(--line); border-radius: 14px;
+  font: 12.5px/1.5 ui-monospace, Consolas, monospace; color: var(--log-ink);
   white-space: pre-wrap; word-break: break-all;
 }
 
@@ -344,34 +408,34 @@ pre.log {
 }
 @keyframes hz-fade { from { opacity: 0; } to { opacity: 1; } }
 .modal {
-  background: linear-gradient(180deg, #162038 0%, #0f1628 100%);
+  background: var(--modal-bg);
   border-radius: 22px; border: 1px solid var(--line-bright);
   padding: 22px; width: 100%; max-width: 560px; max-height: 88vh; overflow: auto;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, .65);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .45);
   animation: hz-pop .2s cubic-bezier(.22, 1, .36, 1);
 }
 @keyframes hz-pop { from { opacity: 0; transform: scale(.96) translateY(8px); } to { opacity: 1; transform: none; } }
-.modal h3 { margin: 0 0 12px; font-size: 1.12em; color: #fff; }
+.modal h3 { margin: 0 0 12px; font-size: 1.12em; color: var(--title-ink); }
 .modal p { margin: 0 0 10px; color: var(--ink-dim); }
-.modal ul { margin: 8px 0 12px; padding-left: 20px; word-break: break-all; color: #fca5a5; }
+.modal ul { margin: 8px 0 12px; padding-left: 20px; word-break: break-all; color: var(--badge-bad); }
 .modal .actions { justify-content: flex-end; }
 .picker { max-height: 40vh; overflow: auto; }
 
 .phone {
   display: flex; gap: 22px; align-items: center;
-  background: linear-gradient(135deg, rgba(0, 112, 243, .16) 0%, rgba(16, 24, 44, .85) 60%);
-  border-color: rgba(56, 189, 248, .3);
+  background: linear-gradient(135deg, rgba(0, 112, 243, .14) 0%, var(--surface) 60%);
+  border-color: rgba(56, 189, 248, .35);
 }
 .phone .qr {
   flex: none; width: 148px; height: 148px; background: #fff;
   border-radius: 16px; padding: 8px;
-  box-shadow: 0 10px 30px rgba(0, 112, 243, .3), 0 0 0 4px rgba(56, 189, 248, .22);
+  box-shadow: 0 10px 30px rgba(0, 112, 243, .22), 0 0 0 4px rgba(56, 189, 248, .22);
 }
 .phone .qr svg { width: 100%; height: 100%; display: block; }
 .phone h2 { margin-bottom: 8px; }
 .phone h2::before { display: none; }
 .phone p { margin: 0; color: var(--ink-dim); }
-.phone .addr { font-family: ui-monospace, Consolas, monospace; color: var(--ps-cyan); font-weight: 700; word-break: break-all; margin-top: 4px; }
+.phone .addr { font-family: ui-monospace, Consolas, monospace; color: var(--accent-ink); font-weight: 700; word-break: break-all; margin-top: 4px; }
 .phone ol { margin: 0 0 12px; padding-left: 1.35em; color: var(--ink-dim); }
 .phone ol li { margin-bottom: 4px; }
 .phone .or { font-size: 1.1em; }
@@ -399,19 +463,19 @@ pre.log {
 footer { text-align: center; padding-top: 8px; }
 footer button { border: 0; background: transparent; color: var(--ink-mute); font: inherit; font-size: .82em; padding: 8px 16px; border-radius: 999px; cursor: pointer; }
 footer button:hover { color: var(--ink-dim); background: rgba(255, 255, 255, .05); }
-footer .support-foot { color: #f9a8d4; }
+footer .support-foot { color: var(--support-foot); }
 .support-btn {
   font: inherit; font-size: .86em; font-weight: 600; cursor: pointer;
-  border: 1px solid rgba(244, 114, 182, .45); border-radius: 999px; padding: 6px 14px;
-  background: rgba(244, 114, 182, .12); color: #fbcfe8;
+  border: 1px solid var(--support-line); border-radius: 999px; padding: 6px 14px;
+  background: var(--support-bg); color: var(--support-ink);
 }
-.support-btn:hover { background: rgba(244, 114, 182, .22); }
+.support-btn:hover { background: var(--support-bg-hover); }
 .support { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
 .support-way {
   display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
   border: 1px solid var(--line); border-radius: 16px; padding: 14px; background: rgba(255, 255, 255, .03);
 }
-.support-way b { font-size: 1.05em; color: #fff; }
+.support-way b { font-size: 1.05em; color: var(--title-ink); }
 .support-way .qr { width: 160px; height: 160px; background: #fff; border-radius: 12px; padding: 6px; margin: 6px 0; }
 .support-way .qr svg { width: 100%; height: 100%; display: block; }
 .support-way .addr { font-family: ui-monospace, Consolas, monospace; font-size: .82em; color: var(--ink-dim); word-break: break-all; }
@@ -475,6 +539,7 @@ footer .support-foot { color: #f9a8d4; }
     </nav>
 
     <div class="head-right">
+      <button id="theme-btn" class="theme-btn" type="button" aria-label="Theme">☀️</button>
       <button id="support" class="support-btn" type="button" aria-label="Support"><span aria-hidden="true">♥</span> <span data-t="support_btn"></span></button>
       <select id="lang" class="lang-sel" aria-label="Language">
         <option value="en">EN</option><option value="pt">PT</option><option value="es">ES</option><option value="fr">FR</option><option value="de">DE</option><option value="ru">RU</option><option value="ja">JA</option>
@@ -505,6 +570,7 @@ footer .support-foot { color: #f9a8d4; }
           <h2 data-t="new_download"></h2>
           <label for="url" data-t="link"></label>
           <textarea id="url" rows="1" spellcheck="false" autocomplete="off" placeholder="https://vik1ngf1le.online/f/xxxxxx"></textarea>
+          <p class="hint" id="dup-warn" data-t="dup_warn" hidden></p>
           <label class="check" id="use-tb-row" hidden><input type="checkbox" id="use-tb"><span data-t="tb_use"></span></label>
           <label data-t="folder"></label>
           <div class="row"><div class="folder grow" id="dl-folder"></div><button class="btn" id="pick-folder" data-t="choose"></button></div>
@@ -534,11 +600,23 @@ footer .support-foot { color: #f9a8d4; }
           <div id="dl-list"></div>
         </div>
         <div class="card">
-          <h2 data-t="history"></h2>
+          <div class="card-head">
+            <h2 data-t="history"></h2>
+            <div class="actions" id="hist-actions" hidden>
+              <button class="btn small" id="hist-clear-missing" type="button" data-t="clear_missing"></button>
+              <button class="btn small danger" id="hist-clear-all" type="button" data-t="clear_all"></button>
+            </div>
+          </div>
           <div id="history"></div>
         </div>
         <div class="card">
-          <h2 data-t="ex_history"></h2>
+          <div class="card-head">
+            <h2 data-t="ex_history"></h2>
+            <div class="actions" id="ex-actions" hidden>
+              <button class="btn small" id="ex-clear-missing" type="button" data-t="clear_missing"></button>
+              <button class="btn small danger" id="ex-clear-all" type="button" data-t="clear_all"></button>
+            </div>
+          </div>
           <div id="ex-history"></div>
         </div>
       </div>
@@ -696,6 +774,14 @@ const I18N = {
     tb_gone: "This torrent is no longer in your TorBox account.",
     catch_choose_earlier: "This file has the name and size of one you downloaded before. It may be from the last page you opened. Is it the one you want?",
     catch_earlier: "downloaded before",
+    theme_light: "Light theme", theme_dark: "Dark theme",
+    clear_missing: "Clear missing", clear_all: "Clear all",
+    confirm_clear_t: "Clear history?",
+    confirm_clear_history: "This removes all download history entries. Files on the PS5 stay.",
+    confirm_clear_ex: "This removes all extraction history entries. Extracted files stay.",
+    added_many: "{ok} added to the list.",
+    added_batch: "{ok} added, {fail} failed ({error})",
+    dup_warn: "A file with this name is already in downloads or history.",
     lang_name: "English",
   },
   pt: {
@@ -781,6 +867,14 @@ const I18N = {
     tb_gone: "Este torrent não está mais na sua conta do TorBox.",
     catch_choose_earlier: "Este arquivo tem o nome e o tamanho de um que você já baixou. Ele pode ser da última página que você abriu. É este que você quer?",
     catch_earlier: "já baixado",
+    theme_light: "Tema claro", theme_dark: "Tema escuro",
+    clear_missing: "Limpar faltantes", clear_all: "Limpar tudo",
+    confirm_clear_t: "Limpar histórico?",
+    confirm_clear_history: "Isso apaga todos os registros do histórico de downloads. Os arquivos no PS5 continuam.",
+    confirm_clear_ex: "Isso apaga todos os registros do histórico de extrações. Os arquivos extraídos continuam.",
+    added_many: "{ok} adicionados à lista.",
+    added_batch: "{ok} adicionado(s), {fail} falhou ({error})",
+    dup_warn: "Um arquivo com esse nome já está nos downloads ou no histórico.",
     lang_name: "Português",
   },
   es: {
@@ -866,6 +960,14 @@ const I18N = {
     tb_gone: "Este torrent ya no está en tu cuenta de TorBox.",
     catch_choose_earlier: "Este archivo tiene el nombre y el tamaño de uno que ya descargaste. Puede ser de la última página que abriste. ¿Es el que quieres?",
     catch_earlier: "ya descargado",
+    theme_light: "Tema claro", theme_dark: "Tema oscuro",
+    clear_missing: "Limpiar faltantes", clear_all: "Limpiar todo",
+    confirm_clear_t: "¿Limpiar historial?",
+    confirm_clear_history: "Esto elimina todos los registros del historial de descargas. Los archivos en la PS5 se mantienen.",
+    confirm_clear_ex: "Esto elimina todos los registros del historial de extracciones. Los archivos extraídos se mantienen.",
+    added_many: "{ok} añadidos a la lista.",
+    added_batch: "{ok} añadido(s), {fail} falló ({error})",
+    dup_warn: "Un archivo con este nombre ya está en descargas o en el historial.",
     lang_name: "Español",
   },
   fr: {
@@ -951,6 +1053,14 @@ const I18N = {
     tb_gone: "Ce torrent n'est plus dans votre compte TorBox.",
     catch_choose_earlier: "Ce fichier a le nom et la taille d'un fichier déjà téléchargé. Il vient peut-être de la dernière page ouverte. Est-ce celui que vous voulez ?",
     catch_earlier: "déjà téléchargé",
+    theme_light: "Thème clair", theme_dark: "Thème sombre",
+    clear_missing: "Nettoyer manquants", clear_all: "Tout effacer",
+    confirm_clear_t: "Effacer l'historique ?",
+    confirm_clear_history: "Cela supprime toutes les entrées de l'historique des téléchargements. Les fichiers sur la PS5 restent.",
+    confirm_clear_ex: "Cela supprime toutes les entrées de l'historique d'extraction. Les fichiers extraits restent.",
+    added_many: "{ok} ajoutés à la liste.",
+    added_batch: "{ok} ajouté(s), {fail} échoué ({error})",
+    dup_warn: "Un fichier avec ce nom est déjà dans les téléchargements ou l'historique.",
     lang_name: "Français",
   },
   de: {
@@ -1036,6 +1146,14 @@ const I18N = {
     tb_gone: "Dieser Torrent ist nicht mehr in deinem TorBox-Konto.",
     catch_choose_earlier: "Diese Datei hat den Namen und die Größe einer Datei, die du schon heruntergeladen hast. Sie könnte von der zuletzt geöffneten Seite stammen. Ist es die, die du willst?",
     catch_earlier: "schon heruntergeladen",
+    theme_light: "Helles Design", theme_dark: "Dunkles Design",
+    clear_missing: "Fehlende löschen", clear_all: "Alle löschen",
+    confirm_clear_t: "Verlauf löschen?",
+    confirm_clear_history: "Dadurch werden alle Einträge im Download-Verlauf entfernt. Dateien auf der PS5 bleiben erhalten.",
+    confirm_clear_ex: "Dadurch werden alle Einträge im Entpack-Verlauf entfernt. Entpackte Dateien bleiben erhalten.",
+    added_many: "{ok} zur Liste hinzugefügt.",
+    added_batch: "{ok} hinzugefügt, {fail} fehlgeschlagen ({error})",
+    dup_warn: "Eine Datei mit diesem Namen ist bereits in den Downloads oder im Verlauf.",
     lang_name: "Deutsch",
   },
   ru: {
@@ -1121,6 +1239,14 @@ const I18N = {
     tb_gone: "Этого торрента больше нет в вашем аккаунте TorBox.",
     catch_choose_earlier: "У этого файла то же имя и размер, что у уже скачанного. Возможно, он с последней открытой страницы. Это тот, что вам нужен?",
     catch_earlier: "уже скачан",
+    theme_light: "Светлая тема", theme_dark: "Тёмная тема",
+    clear_missing: "Очистить пропавшие", clear_all: "Очистить всё",
+    confirm_clear_t: "Очистить историю?",
+    confirm_clear_history: "Это удалит все записи истории загрузок. Файлы на PS5 останутся.",
+    confirm_clear_ex: "Это удалит все записи истории распаковки. Распакованные файлы останутся.",
+    added_many: "Добавлено в список: {ok}.",
+    added_batch: "Добавлено: {ok}, ошибок: {fail} ({error})",
+    dup_warn: "Файл с таким именем уже есть в загрузках или истории.",
     lang_name: "Русский",
   },
   ja: {
@@ -1206,6 +1332,14 @@ const I18N = {
     tb_gone: "この torrent は TorBox アカウントにもうありません。",
     catch_choose_earlier: "このファイルは、すでにダウンロードしたファイルと名前もサイズも同じです。最後に開いたページのものかもしれません。これで合っていますか？",
     catch_earlier: "ダウンロード済み",
+    theme_light: "ライトテーマ", theme_dark: "ダークテーマ",
+    clear_missing: "不明を削除", clear_all: "すべて削除",
+    confirm_clear_t: "履歴を削除しますか？",
+    confirm_clear_history: "ダウンロード履歴の記録がすべて削除されます。PS5 上のファイルは残ります。",
+    confirm_clear_ex: "展開履歴の記録がすべて削除されます。展開されたファイルは残ります。",
+    added_many: "{ok} 件をリストに追加しました。",
+    added_batch: "{ok} 件追加、{fail} 件失敗（{error}）",
+    dup_warn: "この名前のファイルはすでにダウンロードまたは履歴にあります。",
     lang_name: "日本語",
   },
 };
@@ -1226,6 +1360,21 @@ function browserLang() {
   const code = (navigator.language || "").toLowerCase().slice(0, 2);
   return I18N[code] ? code : "en";
 }
+const isTvUA = location.hostname === "127.0.0.1" || /PlayStation/.test(navigator.userAgent);
+let theme = store("ps5dm.theme");
+if (theme !== "light" && theme !== "dark") {
+  theme = !isTvUA && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+}
+function applyTheme(next) {
+  theme = next === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", theme);
+  const btn = $("theme-btn");
+  if (btn) {
+    btn.textContent = theme === "light" ? "🌙" : "☀️";
+    const label = t(theme === "light" ? "theme_dark" : "theme_light");
+    btn.title = label; btn.setAttribute("aria-label", label);
+  }
+}
 let lang = store("ps5dm.lang");
 if (!I18N[lang]) lang = browserLang();
 let langFromUser = !!I18N[store("ps5dm.lang")];
@@ -1240,6 +1389,7 @@ function applyLang() {
   document.documentElement.lang = lang === "pt" ? "pt-BR" : lang;
   $("lang").value = lang;
   document.querySelectorAll("[data-t]").forEach(function (e) { e.textContent = t(e.getAttribute("data-t")); });
+  applyTheme(theme);
   renderDownloads(); renderHistory(); renderExtractions(); renderFs(); renderPkg(); renderCatch(); settingsShown = ""; renderSettings();
   tbKeyShown = tbListShown = ""; renderTorbox();
 }
@@ -1516,6 +1666,7 @@ function showTab(name) {
   tab = name;
   ["dl", "fs", "pkg", "log"].forEach(function (n) { $("page-" + n).hidden = n !== name; if ($("tab-" + n)) $("tab-" + n).classList.toggle("sel", n === name); });
   $("foot").hidden = name === "log";
+  if (name === "dl") { histRev = -1; exRev = -1; loadHistory(); loadExtractions(); }
   if (name === "fs") openFolder(fsPath || store("ps5dm.fs") || "");
   if (name === "pkg") { scanPkg(); }
   if (name === "log") loadLog(true);
@@ -1524,10 +1675,11 @@ $("tab-dl").onclick = function () { showTab("dl"); };
 $("tab-fs").onclick = function () { showTab("fs"); };
 $("tab-pkg").onclick = function () { showTab("pkg"); };
 $("show-log").onclick = function () { showTab("log"); window.scrollTo(0, 0); };
+$("theme-btn").onclick = function () { const next = theme === "light" ? "dark" : "light"; store("ps5dm.theme", next); applyTheme(next); };
 $("lang").onchange = function () { lang = $("lang").value; langFromUser = true; store("ps5dm.lang", lang); applyLang(); };
 
 /* ---------- state ---------- */
-let state = null;
+let state = null, histRev = -1, exRev = -1, lastHistAt = 0;
 async function poll() {
   try {
     const r = await fetch("/api/state", { cache: "no-store" });
@@ -1536,7 +1688,15 @@ async function poll() {
     $("ver").textContent = "v" + state.version;
     renderPhone();
     renderDownloads(); renderJob(); renderSettings(); renderCatch(); renderTorbox(); renderUseTb();
-    if (tab === "dl") { loadHistory(); loadExtractions(); }
+    if (tab === "dl") {
+      const now = Date.now(), stale = now - lastHistAt >= 15000;
+      if (state.history_rev === undefined || state.history_rev !== histRev || stale) {
+        histRev = state.history_rev; lastHistAt = now; loadHistory();
+      }
+      if (state.exhist_rev === undefined || state.exhist_rev !== exRev || stale) {
+        exRev = state.exhist_rev; lastHistAt = now; loadExtractions();
+      }
+    }
     if (tab === "pkg") loadPkg();
   } catch (e) { /* offline: the next poll tries again */ }
 }
@@ -1660,34 +1820,75 @@ function readLink(text) {
   return { url: text };
 }
 function addMsg(text, bad) { const m = $("add-msg"); m.hidden = !text; m.textContent = text || ""; m.className = "msg " + (bad ? "bad" : "ok"); }
-$("start").onclick = async function () {
-  const url = $("url").value.trim();
-  if (!url) { addMsg(t("need_url"), true); return; }
-  if (!dlFolder) { addMsg(t("need_folder"), true); return; }
-  const magnet = /^magnet:/i.test(url), viaTb = magnet || (!$("use-tb-row").hidden && $("use-tb").checked);
-  if (magnet && state && state.settings && !state.settings.torbox) { addMsg(t("tb_need_key"), true); $("tb-card").open = true; return; }
-  $("start").disabled = true;
+function readLinks(text) {
+  if (/^curl(\.exe)?\s/i.test(text)) return [parseCurl(text)];
+  const parts = text.split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return [readLink(text)];
+  return parts.map(function (p) {
+    if (!/^(https?:\/\/|magnet:\?)/i.test(p)) throw new Error(t("one_link"));
+    return { url: p };
+  });
+}
+function urlFileName(raw) {
   try {
-    if (viaTb) await api("POST", "/api/torbox", { link: url, dir: dlFolder, connections: parseInt($("conns").value, 10) });
-    else await api("POST", "/api/downloads", Object.assign({ dir: dlFolder, connections: parseInt($("conns").value, 10) }, readLink(url)));
+    const p = raw.split(/[?#]/)[0], last = p.slice(p.lastIndexOf("/") + 1);
+    return decodeURIComponent(last || "").trim().toLowerCase();
+  } catch (e) { return ""; }
+}
+function checkDupWarning() {
+  const raw = $("url").value.trim(), warn = $("dup-warn");
+  if (!raw || /^curl(\.exe)?\s/i.test(raw) || /\s/.test(raw)) { warn.hidden = true; return; }
+  const nm = urlFileName(raw);
+  if (!nm || nm.indexOf(".") < 0) { warn.hidden = true; return; }
+  const inDl = state && state.downloads && state.downloads.some(function (d) { return d.state !== "done" && (d.name || "").toLowerCase() === nm; });
+  const inHist = historyData && historyData.some(function (h) { return h.state === "done" && (h.name || "").toLowerCase() === nm; });
+  warn.hidden = !(inDl || inHist);
+}
+$("start").onclick = async function () {
+  const raw = $("url").value.trim();
+  if (!raw) { addMsg(t("need_url"), true); return; }
+  if (!dlFolder) { addMsg(t("need_folder"), true); return; }
+  const conns = parseInt($("conns").value, 10), forceTb = !$("use-tb-row").hidden && $("use-tb").checked;
+  let items;
+  try { items = readLinks(raw); } catch (e) { addMsg(e.message, true); return; }
+  const hasMagnet = items.some(function (it) { return /^magnet:/i.test(it.url); });
+  if (hasMagnet && state && state.settings && !state.settings.torbox) { addMsg(t("tb_need_key"), true); $("tb-card").open = true; return; }
+  $("start").disabled = true;
+  let ok = 0, fail = 0, lastErr = "";
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i], viaTb = /^magnet:/i.test(it.url) || forceTb;
+    try {
+      if (viaTb) await api("POST", "/api/torbox", { link: it.url, dir: dlFolder, connections: conns });
+      else await api("POST", "/api/downloads", Object.assign({ dir: dlFolder, connections: conns }, it));
+      ok++;
+    } catch (e) { fail++; lastErr = e.message; }
+  }
+  if (ok > 0 && fail === 0) {
     $("url").value = "";
-    $("use-tb").checked = false; renderUseTb();
-    addMsg(t("added"), false);
+    $("use-tb").checked = false; renderUseTb(); checkDupWarning();
+    addMsg(ok > 1 ? t("added_many", { ok: ok }) : t("added"), false);
     setTimeout(function () { addMsg(""); }, 3000);
-    poll();
-  } catch (e) { addMsg(e.message, true); }
+  } else if (ok > 0) {
+    addMsg(t("added_batch", { ok: ok, fail: fail, error: errText(lastErr) }), true);
+  } else {
+    addMsg(errText(lastErr), true);
+  }
+  if (ok > 0) poll();
   $("start").disabled = false;
 };
 /* A magnet link only goes through TorBox; any other link only when asked */
 function renderUseTb() {
-  const has = !!(state && state.settings && state.settings.torbox), magnet = /^magnet:/i.test($("url").value.trim());
+  const raw = $("url").value.trim();
+  const has = !!(state && state.settings && state.settings.torbox);
+  const parts = raw && !/^curl(\.exe)?\s/i.test(raw) ? raw.split(/\s+/).filter(Boolean) : [];
+  const magnet = parts.length > 0 && parts.every(function (p) { return /^magnet:/i.test(p); });
   $("use-tb-row").hidden = !has;
   $("use-tb").disabled = magnet;
   if (magnet) $("use-tb").checked = true;
 }
 $("url").addEventListener("input", function () {
   if (!/^magnet:/i.test($("url").value.trim()) && $("use-tb").disabled) $("use-tb").checked = false;
-  renderUseTb();
+  renderUseTb(); checkDupWarning();
 });
 $("pick-folder").onclick = async function () {
   const path = await pickFolder(dlFolder);
@@ -1703,6 +1904,13 @@ function renderDownloads() {
   const list = $("dl-list"); if (!list) return;
   list.innerHTML = "";
   const items = state && state.downloads ? state.downloads.filter(function (d) { return d.state !== "done"; }).reverse() : [];
+  const active = items.find(function (d) { return d.state === "running"; });
+  if (active) {
+    const pct = active.size > 0 ? Math.min(100, active.done * 100 / active.size).toFixed(0) + "% · " : "";
+    document.title = pct + fmtSpeed(active.speed) + " — PS5 Download Manager";
+  } else {
+    document.title = "PS5 Download Manager";
+  }
   if (!items.length) { if (!(state && state.torbox && state.torbox.length)) list.appendChild(el("p", "empty", t("no_downloads"))); return; }
   items.forEach(function (d) {
     const box = el("div", "dl");
@@ -1813,6 +2021,13 @@ function renderTorbox() {
         c.onchange = function () { off[f.id] = !c.checked; };
         row.appendChild(c); row.appendChild(el("span", "", f.name + " · " + fmtBytes(f.size))); box.appendChild(row);
       });
+      if (j.files.length > 1) {
+        const allTicked = j.files.every(function (f) { return !off[f.id]; });
+        a.appendChild(actionBtn(t(allTicked ? "select_none" : "select_all"), function () {
+          j.files.forEach(function (f) { off[f.id] = allTicked; });
+          tbListShown = ""; renderTorbox();
+        }));
+      }
       a.appendChild(actionBtn(t("tb_take"), function () {
         const ids = j.files.filter(function (f) { return !off[f.id]; }).map(function (f) { return f.id; });
         if (!ids.length) { modal({ title: t("tb_none"), no: null }); return; }
@@ -1835,6 +2050,8 @@ async function loadHistory() {
 function startJob(path, body) { act(async function () { await api("POST", path, body); jobWatch = true; }); }
 function renderHistory() {
   const list = $("history"); list.innerHTML = "";
+  $("hist-actions").hidden = !historyData.length;
+  $("hist-clear-missing").disabled = !historyData.some(function (h) { return h.state !== "done"; });
   if (!historyData.length) { list.appendChild(el("p", "empty", t("no_history"))); return; }
   historyData.forEach(function (h) {
     const box = el("div", "dl"), title = el("div", "name", h.name), dir = parentOf(h.path), a = el("div", "actions");
@@ -1859,6 +2076,13 @@ function renderHistory() {
     list.appendChild(box);
   });
 }
+$("hist-clear-missing").onclick = function () {
+  act(async function () { await api("DELETE", "/api/history?mode=missing"); await loadHistory(); });
+};
+$("hist-clear-all").onclick = async function () {
+  const ok = await modal({ title: t("confirm_clear_t"), text: t("confirm_clear_history"), yes: t("clear_all"), danger: true });
+  if (ok) act(async function () { await api("DELETE", "/api/history"); await loadHistory(); });
+};
 
 /* ---------- extraction history ---------- */
 let exData = [], exShown = "";
@@ -1869,6 +2093,8 @@ async function loadExtractions() {
 }
 function renderExtractions() {
   const list = $("ex-history"); list.innerHTML = "";
+  $("ex-actions").hidden = !exData.length;
+  $("ex-clear-missing").disabled = !exData.some(function (x) { return x.state !== "done"; });
   if (!exData.length) { list.appendChild(el("p", "empty", t("no_ex"))); return; }
   exData.forEach(function (x) {
     const box = el("div", "dl"), title = el("div", "name", x.name), a = el("div", "actions");
@@ -1893,6 +2119,13 @@ function renderExtractions() {
     list.appendChild(box);
   });
 }
+$("ex-clear-missing").onclick = function () {
+  act(async function () { await api("DELETE", "/api/extractions?mode=missing"); await loadExtractions(); });
+};
+$("ex-clear-all").onclick = async function () {
+  const ok = await modal({ title: t("confirm_clear_t"), text: t("confirm_clear_ex"), yes: t("clear_all"), danger: true });
+  if (ok) act(async function () { await api("DELETE", "/api/extractions"); await loadExtractions(); });
+};
 
 /* ---------- packages ---------- */
 const PKG = /\.f?pkg$/i;

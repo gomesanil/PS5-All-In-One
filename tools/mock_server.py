@@ -73,10 +73,13 @@ CATCH = None
 SETTINGS = {"limit": 0, "favorites": ["/data/games"], "torbox": False}
 TORBOX = []  # magnet links waiting for TorBox: adding, waiting (progress grows), then choose
 NEXT_ID = 4
+HISTORY_REV = 1
+EXHIST_REV = 1
 LOG = ["[12:00:00.000] main | PS5 Download Manager 0.1.0 (mock)"]
 
 
 def tick():
+    global HISTORY_REV, EXHIST_REV
     for d in DOWNLOADS:
         if d["state"] == "running":
             d["speed"] = 30 * 1024 * 1024 if d["active"] >= 4 else 9 * 1024 * 1024
@@ -85,6 +88,9 @@ def tick():
             d["eta"] = int((d["size"] - d["done"]) / d["speed"]) if d["size"] > 0 else -1
             if d["size"] > 0 and d["done"] >= d["size"]:
                 d["state"] = "done"
+                HISTORY.insert(0, {"id": d["id"], "state": "done", "name": d["name"], "path": f"{d['dir'].rstrip('/')}/{d['name']}",
+                                   "size": d["size"], "time": int(time.time())})
+                HISTORY_REV += 1
         if d["state"] == "queued" and not any(x["state"] == "running" for x in DOWNLOADS):
             d["state"] = "running"
             d["size"] = d["size"] if d["size"] > 0 else 2 * GB
@@ -186,7 +192,10 @@ class H(BaseHTTPRequestHandler):
                 if any(x in (self.headers.get("User-Agent") or "") for x in ("iPhone", "Android", "Mobile")):
                     PHONE = time.time()
                 return self.send(200, {"version": "0.1.0", "build": 1, "lang": "pt", "uptime": int(time.time() - START),
-                                       "roots_loaded": 121, "phone": time.time() - PHONE < 6, "address": f"http://192.168.100.14:{self.server.server_port}", "downloads": DOWNLOADS, "settings": SETTINGS, "catch": CATCH, "torbox": TORBOX, "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
+                                       "roots_loaded": 121, "history_rev": HISTORY_REV, "exhist_rev": EXHIST_REV,
+                                       "phone": time.time() - PHONE < 6, "address": f"http://192.168.100.14:{self.server.server_port}",
+                                       "downloads": DOWNLOADS, "settings": SETTINGS, "catch": CATCH, "torbox": TORBOX,
+                                       "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
             if u.path == "/api/log":
                 text = "\n".join(LOG) + "\n"
                 return self.send(200, text, "text/plain", {"X-Log-Offset": str(len(text))})
@@ -204,10 +213,31 @@ class H(BaseHTTPRequestHandler):
         self.send(404, "not found", "text/plain")
 
     def do_DELETE(self):
+        global HISTORY_REV, EXHIST_REV
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
         with LOCK:
-            did = int(self.path.rsplit("/", 1)[1])
-            items = {"history": HISTORY, "extractions": EXTRACTIONS, "pkg": INSTALLS, "torbox": TORBOX}.get(self.path.split("/")[2], DOWNLOADS)
-            items[:] = [d for d in items if d["id"] != did]
+            if u.path == "/api/history":
+                if q.get("mode", [""])[0] == "missing":
+                    HISTORY[:] = [d for d in HISTORY if d.get("state") == "done"]
+                else:
+                    HISTORY.clear()
+                HISTORY_REV += 1
+            elif u.path == "/api/extractions":
+                if q.get("mode", [""])[0] == "missing":
+                    EXTRACTIONS[:] = [d for d in EXTRACTIONS if d.get("state") == "done"]
+                else:
+                    EXTRACTIONS.clear()
+                EXHIST_REV += 1
+            else:
+                did = int(u.path.rsplit("/", 1)[1])
+                kind = u.path.split("/")[2]
+                items = {"history": HISTORY, "extractions": EXTRACTIONS, "pkg": INSTALLS, "torbox": TORBOX}.get(kind, DOWNLOADS)
+                items[:] = [d for d in items if d["id"] != did]
+                if kind == "history":
+                    HISTORY_REV += 1
+                elif kind == "extractions":
+                    EXHIST_REV += 1
         self.send(200, {"ok": True})
 
     def do_POST(self):
