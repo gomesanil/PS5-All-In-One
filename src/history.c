@@ -43,7 +43,7 @@ static void write_records(jb_t *b, int live)
         const hist_t *h = &g_hist[live ? g_n - 1 - i : i];
         struct stat st;
         const char *state = k_state[h->state];
-        if (live && h->state == H_DONE && stat(h->path, &st) != 0) state = "missing";
+        if (live && h->state == H_DONE && strncmp(h->path, "smb://", 6) != 0 && stat(h->path, &st) != 0) state = "missing";
         jb_printf(b, "%s{\"id\":%d,\"name\":", i ? "," : "", h->id);
         jb_str(b, h->name);
         jb_printf(b, ",\"path\":");
@@ -179,7 +179,7 @@ int history_clear(int only_missing)
         int keep = 0;
         for (int i = 0; i < g_n; i++) {
             struct stat st;
-            if (g_hist[i].state == H_DONE && stat(g_hist[i].path, &st) == 0) {
+            if (g_hist[i].state == H_DONE && (strncmp(g_hist[i].path, "smb://", 6) == 0 || stat(g_hist[i].path, &st) == 0)) {
                 if (keep != i) g_hist[keep] = g_hist[i];
                 keep++;
             } else {

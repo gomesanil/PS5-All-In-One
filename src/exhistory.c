@@ -33,7 +33,7 @@ static void write_records(jb_t *b, int live)
     for (int i = 0; i < g_n; i++) {
         const rec_t *r = &g_rec[live ? g_n - 1 - i : i];
         struct stat st;
-        const char *state = live && !strcmp(r->state, "done") && stat(r->out, &st) != 0 ? "missing" : r->state;
+        const char *state = live && !strcmp(r->state, "done") && strncmp(r->out, "smb://", 6) != 0 && stat(r->out, &st) != 0 ? "missing" : r->state;
         jb_printf(b, "%s{\"id\":%d,\"time\":%lld,\"state\":\"%s\",\"code\":", i ? "," : "", r->id, r->time, state);
         jb_str(b, r->code);
         jb_printf(b, ",\"error\":");
@@ -44,7 +44,7 @@ static void write_records(jb_t *b, int live)
         jb_str(b, r->out);
         jb_printf(b, ",\"pkgs\":[");
         for (int k = 0, n = 0; k < r->npkg; k++) {
-            if (live && stat(r->pkg[k], &st) != 0) continue;
+            if (live && strncmp(r->pkg[k], "smb://", 6) != 0 && stat(r->pkg[k], &st) != 0) continue;
             if (n++) jb_printf(b, ",");
             jb_str(b, r->pkg[k]);
         }
@@ -182,7 +182,7 @@ int exhist_clear(int only_missing)
         int keep = 0;
         for (int i = 0; i < g_n; i++) {
             struct stat st;
-            if (!strcmp(g_rec[i].state, "done") && stat(g_rec[i].out, &st) == 0) {
+            if (!strcmp(g_rec[i].state, "done") && (strncmp(g_rec[i].out, "smb://", 6) == 0 || stat(g_rec[i].out, &st) == 0)) {
                 if (keep != i) g_rec[keep] = g_rec[i];
                 keep++;
             } else {

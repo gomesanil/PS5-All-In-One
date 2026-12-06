@@ -3,6 +3,7 @@
 #include "exhistory.h"
 #include "fs.h"
 #include "log.h"
+#include "smb.h"
 #include "ui_text.h"
 
 #include <archive.h>
@@ -223,6 +224,65 @@ static int safe_path(const char *root, const char *name, char *out)
     return parts > 0 ? 1 : -1;
 }
 
+static int ex_exists(const char *p)
+{
+    if (smb_is_path(p)) {
+        smb_stat_t st;
+        return smb_stat(p, &st);
+    }
+    struct stat st;
+    return lstat(p, &st) == 0;
+}
+
+static int ex_is_file(const char *p)
+{
+    if (smb_is_path(p)) {
+        smb_stat_t st;
+        return smb_stat(p, &st) && !st.dir;
+    }
+    struct stat st;
+    return stat(p, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static int ex_is_dir(const char *p)
+{
+    if (smb_is_path(p)) {
+        smb_stat_t st;
+        return smb_stat(p, &st) && st.dir;
+    }
+    struct stat st;
+    return stat(p, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static int ex_mkdir(const char *p)
+{
+    if (smb_is_path(p)) {
+        smb_stat_t st;
+        if (smb_stat(p, &st) && st.dir) return 1;
+        char err[64];
+        return smb_mkdir(p, err, sizeof(err));
+    }
+    return mkdir(p, 0777) == 0 || errno == EEXIST;
+}
+
+static int ex_rename(const char *from, const char *to)
+{
+    if (smb_is_path(from)) {
+        char err[64];
+        return smb_rename(from, to, err, sizeof(err));
+    }
+    return rename(from, to) == 0;
+}
+
+static int ex_unlink(const char *p)
+{
+    if (smb_is_path(p)) {
+        char err[64];
+        return smb_unlink(p, err, sizeof(err));
+    }
+    return unlink(p) == 0;
+}
+
 /* Creates the folders of path below root */
 static int make_dirs(const char *root, const char *path, int last_too)
 {
@@ -231,16 +291,16 @@ static int make_dirs(const char *root, const char *path, int last_too)
     for (char *s = p + strlen(root) + 1; *s; s++)
         if (*s == '/') {
             *s = 0;
-            if (mkdir(p, 0777) != 0 && errno != EEXIST) return 0;
+            if (!ex_mkdir(p)) return 0;
             *s = '/';
         }
-    return !last_too || mkdir(p, 0777) == 0 || errno == EEXIST;
+    return !last_too || ex_mkdir(p);
 }
 
-static int write_all(int fd, const char *b, size_t n)
+static int write_all(int fd, smb_file_t *sf, const char *b, size_t n)
 {
     while (n) {
-        ssize_t w = write(fd, b, n);
+        long long w = sf ? smb_write(sf, b, n) : (long long)write(fd, b, n);
         if (w <= 0) return 0;
         b += w;
         n -= (size_t)w;
@@ -318,13 +378,12 @@ static int free_for(const char *dir, long long need)
 static int top_is_free(const extract_req_t *req, const char *tmp, const char *path, char *last)
 {
     char top[256], there[OUT_MAX], msg[192];
-    struct stat st;
     const char *p = path + strlen(tmp) + 1;
     snprintf(top, sizeof(top), "%.*s", (int)strcspn(p, "/"), p);
     if (!strcmp(top, last)) return 1;
     strcpy(last, top);
     snprintf(there, sizeof(there), "%s/%s", req->to, top);
-    if (lstat(there, &st) != 0) return 1;
+    if (!ex_exists(there)) return 1;
     snprintf(msg, sizeof(msg), "%.160s", top);
     fs_job_error("exists", msg);
     return 0;
@@ -335,28 +394,47 @@ static __attribute__((noinline)) int move_out(const extract_req_t *req, const ch
 {
     char (*name)[256] = NULL, from[OUT_MAX], to[OUT_MAX];
     int n = 0, moved = 0, ok = 1;
-    struct stat st;
-    struct dirent *e;
-    DIR *d = opendir(tmp);
-    while (d && ok && (e = readdir(d)) != NULL) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        void *p = (n & 63) ? name : realloc(name, sizeof(*name) * (size_t)(n + 64));
-        ok = p != NULL;
-        if (!ok) break;
-        name = p;
-        snprintf(name[n++], sizeof(*name), "%.255s", e->d_name);
-        snprintf(to, sizeof(to), "%s/%s", req->to, e->d_name);
-        if (lstat(to, &st) == 0) {
-            fs_job_error("exists", e->d_name);
-            ok = 0;
+    if (smb_is_path(tmp)) {
+        smb_entry_t *se = malloc(sizeof(*se) * 512);
+        char err[64];
+        int cnt = se ? smb_list(tmp, se, 512, err, sizeof(err)) : -1;
+        if (!se || cnt < 0) ok = 0;
+        for (int i = 0; ok && i < cnt; i++) {
+            void *p = (n & 63) ? name : realloc(name, sizeof(*name) * (size_t)(n + 64));
+            ok = p != NULL;
+            if (!ok) break;
+            name = p;
+            snprintf(name[n++], sizeof(*name), "%.255s", se[i].name);
+            snprintf(to, sizeof(to), "%s/%s", req->to, se[i].name);
+            if (ex_exists(to)) {
+                fs_job_error("exists", se[i].name);
+                ok = 0;
+            }
         }
+        free(se);
+    } else {
+        struct dirent *e;
+        DIR *d = opendir(tmp);
+        while (d && ok && (e = readdir(d)) != NULL) {
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+            void *p = (n & 63) ? name : realloc(name, sizeof(*name) * (size_t)(n + 64));
+            ok = p != NULL;
+            if (!ok) break;
+            name = p;
+            snprintf(name[n++], sizeof(*name), "%.255s", e->d_name);
+            snprintf(to, sizeof(to), "%s/%s", req->to, e->d_name);
+            if (ex_exists(to)) {
+                fs_job_error("exists", e->d_name);
+                ok = 0;
+            }
+        }
+        if (d) closedir(d);
+        else ok = 0;
     }
-    if (d) closedir(d);
-    else ok = 0;
     for (; ok && moved < n; moved++) {
         snprintf(from, sizeof(from), "%s/%s", tmp, name[moved]);
         snprintf(to, sizeof(to), "%s/%s", req->to, name[moved]);
-        if (rename(from, to) != 0) {
+        if (!ex_rename(from, to)) {
             ok = 0;
             break;
         }
@@ -364,7 +442,7 @@ static __attribute__((noinline)) int move_out(const extract_req_t *req, const ch
     while (!ok && moved-- > 0) {
         snprintf(from, sizeof(from), "%s/%s", tmp, name[moved]);
         snprintf(to, sizeof(to), "%s/%s", req->to, name[moved]);
-        rename(to, from);
+        ex_rename(to, from);
     }
     free(name);
     if (!ok) fs_job_error("write", "the files were extracted but could not be moved into the folder");
@@ -473,9 +551,19 @@ static __attribute__((noinline)) int run(extract_req_t *req, arc_t *a, const cha
             continue;
         }
         fs_job_current(path);
-        int fd = make_dirs(tmp, path, 0) ? open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666) : -1;
-        if (fd < 0) {
-            snprintf(msg, sizeof(msg), "cannot create a file on the drive (%s)", strerror(errno));
+        int fd = -1;
+        smb_file_t *sf = NULL;
+        if (make_dirs(tmp, path, 0)) {
+            if (smb_is_path(path)) {
+                char serr[128] = "";
+                sf = smb_open_write(path, 1, 1, serr, sizeof(serr));
+            } else {
+                fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+            }
+        }
+        if (fd < 0 && !sf) {
+            snprintf(msg, sizeof(msg), "cannot create a file on the drive (%s)",
+                     smb_is_path(path) ? "SMB error" : strerror(errno));
             fs_job_error("write", msg);
             ok = 0;
             break;
@@ -492,9 +580,9 @@ static __attribute__((noinline)) int run(extract_req_t *req, arc_t *a, const cha
             if (sum.mac && sum.mac->kind == 2) blake2sp_update(b2, (uint8_t *)out + fill, (size_t)n);
             fill += (size_t)n;
             if (fill == WRITE_BUF || (n == 0 && fill)) {
-                if (!write_all(fd, out, fill)) {
+                if (!write_all(fd, sf, out, fill)) {
                     snprintf(msg, sizeof(msg), "cannot write the file: %s",
-                             errno == ENOSPC ? "drive full" : errno == EFBIG ? "too large for this drive" : strerror(errno));
+                             sf ? "SMB write error" : errno == ENOSPC ? "drive full" : errno == EFBIG ? "too large for this drive" : strerror(errno));
                     fs_job_error("write", msg);
                     ok = 0;
                     break;
@@ -514,7 +602,8 @@ static __attribute__((noinline)) int run(extract_req_t *req, arc_t *a, const cha
             }
             if (n == 0) break;
         }
-        if (close(fd) != 0 && ok) {
+        if (sf) smb_close(sf);
+        else if (close(fd) != 0 && ok) {
             fs_job_error("write", "cannot write the file");
             ok = 0;
         }
@@ -597,9 +686,9 @@ static int job(void *ctx)
         fs_job_error("space", "this drive is FAT32 and the archive has a file larger than 4 GB");
         goto out;
     }
-    if (mkdir(tmp, 0777) != 0) {
-        snprintf(err, sizeof(err), errno == EEXIST ? "%s.extracting is left from before: delete it first" : "cannot create a folder in the target (%s)",
-                 errno == EEXIST ? base : strerror(errno));
+    if (ex_exists(tmp) || !ex_mkdir(tmp)) {
+        snprintf(err, sizeof(err), ex_exists(tmp) ? "%s.extracting is left from before: delete it first" : "cannot create a folder in the target",
+                 base);
         fs_job_error("write", err);
         goto out;
     }
@@ -609,7 +698,7 @@ static int job(void *ctx)
         if (ok) log_line("extract: done");
     } else if (ok) {
         fs_free_name(req->to, base, final, sizeof(final));
-        if (rename(tmp, final) != 0) {
+        if (!ex_rename(tmp, final)) {
             fs_job_error("write", "the files were extracted but the folder could not be renamed");
             ok = 0;
         } else {
@@ -619,8 +708,8 @@ static int job(void *ctx)
         fs_remove_tree(tmp);
     }
     for (int i = 0; ok && req->delete_after && i < p->n; i++) {
-        if (unlink(p->path[i]) == 0) fs_tell_changed(p->path[i], NULL);
-        else log_line("extract: %s could not be deleted (%s)", p->path[i], strerror(errno));
+        if (ex_unlink(p->path[i])) fs_tell_changed(p->path[i], NULL);
+        else log_line("extract: %s could not be deleted", p->path[i]);
     }
 out:
     if (!fs_job_cancelled() && !req->asks_password)
@@ -634,12 +723,11 @@ int extract_start_only(const char *path, const char *to, const char *password, i
                        const char *const *only, int nonly, char *err, size_t errn)
 {
     char p[FS_PATH_MAX], d[FS_PATH_MAX];
-    struct stat st;
-    if (!fs_resolve(path, p, sizeof(p)) || stat(p, &st) != 0 || !S_ISREG(st.st_mode)) {
+    if (!fs_resolve(path, p, sizeof(p)) || !ex_is_file(p)) {
         snprintf(err, errn, "the archive was not found in the allowed drives");
         return 0;
     }
-    if (!fs_resolve(to, d, sizeof(d)) || stat(d, &st) != 0 || !S_ISDIR(st.st_mode)) {
+    if (!fs_resolve(to, d, sizeof(d)) || !ex_is_dir(d)) {
         snprintf(err, errn, "the target folder is outside the allowed drives");
         return 0;
     }
@@ -687,9 +775,8 @@ int extract_list(const char *path, const char *password, jb_t *b, char *code_out
 {
     static const char *const codes[] = { "", "damaged", "missing", "need_password", "wrong_password", "read" };
     char p[FS_PATH_MAX], clean[300];
-    struct stat st;
     if (code_out && cn) code_out[0] = 0;
-    if (!fs_resolve(path, p, sizeof(p)) || stat(p, &st) != 0 || !S_ISREG(st.st_mode)) {
+    if (!fs_resolve(path, p, sizeof(p)) || !ex_is_file(p)) {
         snprintf(err, errn, "the archive was not found in the allowed drives");
         return 0;
     }

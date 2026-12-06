@@ -5,6 +5,7 @@
 #include "log.h"
 #include "resolve.h"
 #include "settings.h"
+#include "smb.h"
 #include "torbox.h"
 #include "ui_text.h"
 #include "util.h"
@@ -85,6 +86,7 @@ struct dl {
     volatile int stop;
     char werr[192];
     int fd;
+    smb_file_t *sf;
     worker_t w[DL_MAX_CONNS];
 };
 
@@ -124,6 +126,10 @@ static void part_path(const dl_t *d, char *out, size_t n, const char *ext)
 
 static int exists(const char *path)
 {
+    if (smb_is_path(path)) {
+        smb_stat_t st;
+        return smb_stat(path, &st);
+    }
     struct stat st;
     return lstat(path, &st) == 0;
 }
@@ -151,6 +157,16 @@ static int write_file(const char *path, const char *data, size_t len)
 {
     char tmp[FS_PATH_MAX + 8];
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    if (smb_is_path(path)) {
+        char err[64];
+        smb_file_t *sf = smb_open_write(tmp, 1, 1, err, sizeof(err));
+        if (!sf) return 0;
+        int ok = smb_write(sf, data, len) == (long long)len;
+        smb_close(sf);
+        if (ok && !smb_rename(tmp, path, err, sizeof(err))) ok = 0;
+        if (!ok) smb_unlink(tmp, err, sizeof(err));
+        return ok;
+    }
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0) return 0;
     int ok = write(fd, data, len) == (ssize_t)len;
@@ -162,6 +178,19 @@ static int write_file(const char *path, const char *data, size_t len)
 
 static char *read_file(const char *path)
 {
+    if (smb_is_path(path)) {
+        smb_stat_t st;
+        if (!smb_stat(path, &st) || st.dir || st.size < 0 || st.size >= 4 * 1024 * 1024) return NULL;
+        smb_file_t *sf = smb_open_read(path, NULL, 0);
+        if (!sf) return NULL;
+        char *buf = malloc((size_t)st.size + 1);
+        if (buf) {
+            long long got = smb_read(sf, buf, (size_t)st.size);
+            buf[got > 0 ? got : 0] = 0;
+        }
+        smb_close(sf);
+        return buf;
+    }
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
     fseek(f, 0, SEEK_END);
@@ -412,10 +441,12 @@ static int write_at(dl_t *d, const char *buf, long long len, long long off)
 {
     long long w = 0;
     while (w < len) {
-        ssize_t k = pwrite(d->fd, buf + w, (size_t)(len - w), (off_t)(off + w));
+        long long k = d->sf ? smb_pwrite(d->sf, buf + w, (size_t)(len - w), off + w)
+                            : (long long)pwrite(d->fd, buf + w, (size_t)(len - w), (off_t)(off + w));
         if (k <= 0) {
             char msg[192];
-            snprintf(msg, sizeof(msg), "cannot write the file: %s", errno == ENOSPC ? "drive full" : strerror(errno));
+            snprintf(msg, sizeof(msg), "cannot write the file: %s",
+                     d->sf ? "SMB write error" : errno == ENOSPC ? "drive full" : strerror(errno));
             pthread_mutex_lock(&g_lock);
             snprintf(d->error, sizeof(d->error), "%s", msg);
             d->stop = STOP_FATAL;
@@ -695,9 +726,11 @@ static void delete_files(const char *dir, const char *name)
     char path[FS_PATH_MAX + 300];
     if (!name[0]) return;
     snprintf(path, sizeof(path), "%s/%s.part", dir, name);
-    unlink(path);
+    if (smb_is_path(path)) smb_unlink(path, NULL, 0);
+    else unlink(path);
     snprintf(path, sizeof(path), "%s/%s.part.json", dir, name);
-    unlink(path);
+    if (smb_is_path(path)) smb_unlink(path, NULL, 0);
+    else unlink(path);
 }
 
 /* The end of a run that was paused, cancelled or stopped for shutdown */
@@ -893,11 +926,21 @@ static void run(dl_t *d)
         return;
     }
 
-    d->fd = open(part, O_RDWR | O_CREAT | (restart ? O_TRUNC : 0), 0666);
-    if (d->fd < 0) {
-        snprintf(msg, sizeof(msg), "cannot create the file (%s)", strerror(errno));
-        fail(d, msg, 0);
-        return;
+    if (smb_is_path(part)) {
+        char serr[128] = "";
+        d->sf = smb_open_write(part, 1, restart, serr, sizeof(serr));
+        if (!d->sf) {
+            snprintf(msg, sizeof(msg), "cannot create the file (%s)", serr);
+            fail(d, msg, 0);
+            return;
+        }
+    } else {
+        d->fd = open(part, O_RDWR | O_CREAT | (restart ? O_TRUNC : 0), 0666);
+        if (d->fd < 0) {
+            snprintf(msg, sizeof(msg), "cannot create the file (%s)", strerror(errno));
+            fail(d, msg, 0);
+            return;
+        }
     }
 
     /* 3. Segments: one per connection, none under 1 MiB */
@@ -998,9 +1041,14 @@ static void run(dl_t *d)
     log_line("dl %d: %lld bytes in %lld.%lld s, average %.2f MB/s, %d connection(s) at most, %d refused", d->id,
              d->done - done_at_start, secs10 / 10, secs10 % 10, avg / (1024.0 * 1024.0), accepted, refused);
     http_log_pools();
-    if (complete) fsync(d->fd);
-    close(d->fd);
-    d->fd = -1;
+    if (d->sf) {
+        smb_close(d->sf);
+        d->sf = NULL;
+    } else {
+        if (complete) fsync(d->fd);
+        close(d->fd);
+        d->fd = -1;
+    }
 
     if (stop == STOP_CANCEL) {
         finish_stopped(d, stop);
@@ -1016,12 +1064,22 @@ static void run(dl_t *d)
             snprintf(final_path, sizeof(final_path), "%s/%s", d->dir, d->name);
         }
         part_path(d, json, sizeof(json), ".part.json");
-        if (rename(part, final_path) != 0) {
-            snprintf(msg, sizeof(msg), "the file is complete but could not be renamed (%s)", strerror(errno));
-            fail(d, msg, 0);
-            return;
+        if (smb_is_path(part)) {
+            char serr[128] = "";
+            if (!smb_rename(part, final_path, serr, sizeof(serr))) {
+                snprintf(msg, sizeof(msg), "the file is complete but could not be renamed (%s)", serr);
+                fail(d, msg, 0);
+                return;
+            }
+            smb_unlink(json, NULL, 0);
+        } else {
+            if (rename(part, final_path) != 0) {
+                snprintf(msg, sizeof(msg), "the file is complete but could not be renamed (%s)", strerror(errno));
+                fail(d, msg, 0);
+                return;
+            }
+            unlink(json);
         }
-        unlink(json);
         pthread_mutex_lock(&g_lock);
         d->state = ST_DONE;
         record(d, 1);

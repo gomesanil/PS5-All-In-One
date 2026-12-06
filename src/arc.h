@@ -1,6 +1,8 @@
 #ifndef ARC_H
 #define ARC_H
 
+#include "smb.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -13,6 +15,7 @@ enum { ARC_OK, ARC_BAD, ARC_MISSING, ARC_NEED_PASSWORD, ARC_WRONG_PASSWORD, ARC_
 typedef struct {
     char (*path)[ARC_PATH];
     int *fd;
+    smb_file_t **sf;
     long long *size;
     int n;
 } arc_parts_t;

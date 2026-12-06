@@ -1,5 +1,7 @@
 #include "fs.h"
 #include "log.h"
+#include "settings.h"
+#include "smb.h"
 #include "util.h"
 
 #include <dirent.h>
@@ -103,8 +105,12 @@ static const char *root_of(const char *resolved)
 int fs_resolve(const char *path, char *out, size_t n)
 {
     char real[PATH_MAX];
-    if (!path || !*path || strlen(path) >= FS_PATH_MAX || !realpath(path, real)) return 0;
-    if (!root_of(real)) return 0;
+    if (!path || !*path || strlen(path) >= FS_PATH_MAX) return 0;
+    if (smb_is_path(path)) {
+        smb_stat_t st;
+        return smb_resolve_path(path, out, n) && smb_stat(out, &st);
+    }
+    if (!realpath(path, real) || !root_of(real)) return 0;
     snprintf(out, n, "%s", real);
     return 1;
 }
@@ -135,6 +141,12 @@ int fs_resolve_new(const char *path, char *out, size_t n)
     if (!slash || !fs_name_ok(slash + 1)) return 0;
     snprintf(dir, sizeof(dir), "%.*s", (int)(slash - path), path);
     if (!dir[0]) return 0;
+    if (smb_is_path(path)) {
+        smb_stat_t st;
+        if (!smb_resolve_path(dir, real, sizeof(real)) || !smb_stat(real, &st) || !st.dir) return 0;
+        int k = snprintf(out, n, "%s/%s", real, slash + 1);
+        return k > 0 && (size_t)k < n;
+    }
     if (!realpath(dir, real) || !root_of(real)) return 0;
     int k = snprintf(out, n, "%s/%s", strcmp(real, "/") ? real : "", slash + 1);
     return k > 0 && (size_t)k < n;
@@ -142,6 +154,15 @@ int fs_resolve_new(const char *path, char *out, size_t n)
 
 int fs_is_root(const char *resolved)
 {
+    if (smb_is_path(resolved)) {
+        smb_share_t *shares = calloc(SETTINGS_SMB_MAX, sizeof(*shares));
+        if (!shares) return 0;
+        int cnt = settings_smb_list(shares, SETTINGS_SMB_MAX), match = 0;
+        for (int i = 0; i < cnt && !match; i++)
+            if (!strcasecmp(shares[i].url, resolved)) match = 1;
+        free(shares);
+        return match;
+    }
     char real[PATH_MAX];
     ensure_roots();
     for (int i = 0; i < g_nroots; i++)
@@ -151,6 +172,10 @@ int fs_is_root(const char *resolved)
 
 long long fs_free_bytes(const char *path)
 {
+    if (smb_is_path(path)) {
+        long long free_b = -1, total_b = -1;
+        return smb_statvfs(path, &free_b, &total_b) ? free_b : -1;
+    }
     struct statvfs sv;
     if (statvfs(path, &sv) != 0) return -1;
     return (long long)sv.f_bavail * (long long)sv.f_frsize;
@@ -170,6 +195,17 @@ void fs_roots_json(jb_t *b)
                   (long long)sv.f_blocks * (long long)sv.f_frsize);
         first = 0;
     }
+    smb_share_t *shares = calloc(SETTINGS_SMB_MAX, sizeof(*shares));
+    int nsmb = shares ? settings_smb_list(shares, SETTINGS_SMB_MAX) : 0;
+    for (int i = 0; i < nsmb; i++) {
+        long long free_b = -1, total_b = -1;
+        smb_statvfs(shares[i].url, &free_b, &total_b);
+        jb_printf(b, "%s{\"path\":", first ? "" : ",");
+        jb_str(b, shares[i].url);
+        jb_printf(b, ",\"free\":%lld,\"total\":%lld}", free_b, total_b);
+        first = 0;
+    }
+    free(shares);
     jb_printf(b, "]}");
 }
 
@@ -193,34 +229,62 @@ int fs_list_json(const char *path, jb_t *b, char *err, size_t errn)
         snprintf(err, errn, "folder outside the allowed drives");
         return 0;
     }
-    DIR *d = opendir(dir);
-    if (!d) {
-        snprintf(err, errn, "cannot open the folder (%s)", strerror(errno));
-        return 0;
-    }
     int cap = 256, n = 0;
     entry_t *list = malloc(sizeof(*list) * (size_t)cap);
-    struct dirent *e;
-    while (list && (e = readdir(d)) != NULL) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        char full[FS_PATH_MAX * 2];
-        struct stat st;
-        snprintf(full, sizeof(full), "%s/%s", dir, e->d_name);
-        if (stat(full, &st) != 0) continue;
-        if (n == cap) {
-            entry_t *nl = realloc(list, sizeof(*list) * (size_t)cap * 2);
-            if (!nl) break;
-            list = nl;
-            cap *= 2;
-        }
-        snprintf(list[n].name, sizeof(list[n].name), "%s", e->d_name);
-        list[n].dir = S_ISDIR(st.st_mode);
-        list[n].size = list[n].dir ? 0 : (long long)st.st_size;
-        list[n].mtime = (long long)st.st_mtime;
-        n++;
+    if (!list) {
+        snprintf(err, errn, "out of memory");
+        return 0;
     }
-    closedir(d);
-    if (list) qsort(list, (size_t)n, sizeof(*list), entry_cmp);
+    if (smb_is_path(dir)) {
+        smb_entry_t *se = malloc(sizeof(*se) * 1024);
+        int cnt = se ? smb_list(dir, se, 1024, err, errn) : -1;
+        if (!se || cnt < 0) {
+            if (!se) snprintf(err, errn, "out of memory");
+            free(se);
+            free(list);
+            return 0;
+        }
+        if (cnt > cap) {
+            entry_t *nl = realloc(list, sizeof(*list) * (size_t)cnt);
+            if (nl) { list = nl; cap = cnt; }
+        }
+        for (int i = 0; i < cnt && i < cap; i++) {
+            snprintf(list[n].name, sizeof(list[n].name), "%s", se[i].name);
+            list[n].dir = se[i].dir;
+            list[n].size = se[i].dir ? 0 : se[i].size;
+            list[n].mtime = se[i].mtime;
+            n++;
+        }
+        free(se);
+    } else {
+        DIR *d = opendir(dir);
+        if (!d) {
+            snprintf(err, errn, "cannot open the folder (%s)", strerror(errno));
+            free(list);
+            return 0;
+        }
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+            char full[FS_PATH_MAX * 2];
+            struct stat st;
+            snprintf(full, sizeof(full), "%s/%s", dir, e->d_name);
+            if (stat(full, &st) != 0) continue;
+            if (n == cap) {
+                entry_t *nl = realloc(list, sizeof(*list) * (size_t)cap * 2);
+                if (!nl) break;
+                list = nl;
+                cap *= 2;
+            }
+            snprintf(list[n].name, sizeof(list[n].name), "%s", e->d_name);
+            list[n].dir = S_ISDIR(st.st_mode);
+            list[n].size = list[n].dir ? 0 : (long long)st.st_size;
+            list[n].mtime = (long long)st.st_mtime;
+            n++;
+        }
+        closedir(d);
+    }
+    qsort(list, (size_t)n, sizeof(*list), entry_cmp);
     jb_printf(b, "{\"path\":");
     jb_str(b, dir);
     jb_printf(b, ",\"root\":%s,\"entries\":[", fs_is_root(dir) ? "true" : "false");
@@ -241,6 +305,11 @@ int fs_mkdir(const char *path, char *err, size_t errn)
     if (!fs_resolve_new(path, target, sizeof(target))) {
         snprintf(err, errn, "invalid name or folder outside the allowed drives");
         return 0;
+    }
+    if (smb_is_path(target)) {
+        if (!smb_mkdir(target, err, errn)) return 0;
+        log_line("fs: folder %s created", target);
+        return 1;
     }
     if (mkdir(target, 0777) != 0) {
         snprintf(err, errn, "%s", errno == EEXIST ? "a file or folder with that name exists" : strerror(errno));
@@ -272,6 +341,17 @@ int fs_rename(const char *path, const char *name, char *err, size_t errn)
         return 0;
     }
     snprintf(dst, sizeof(dst), "%.*s/%s", (int)(strrchr(src, '/') - src), src, name);
+    if (smb_is_path(src)) {
+        smb_stat_t sst;
+        if (smb_stat(dst, &sst)) {
+            snprintf(err, errn, "a file or folder with that name exists");
+            return 0;
+        }
+        if (!smb_rename(src, dst, err, errn)) return 0;
+        fs_tell_changed(src, dst);
+        log_line("fs: renamed %s to %s", src, name);
+        return 1;
+    }
     if (lstat(dst, &st) == 0) {
         snprintf(err, errn, "a file or folder with that name exists");
         return 0;
@@ -353,6 +433,22 @@ static void job_fail(const char *fmt, const char *a, const char *b)
 /* Bytes (or items, for delete) under path */
 static long long measure(const char *path, int items)
 {
+    if (smb_is_path(path)) {
+        smb_stat_t st;
+        if (!smb_stat(path, &st)) return 0;
+        if (!st.dir) return items ? 1 : st.size;
+        long long sum = items ? 1 : 0;
+        smb_entry_t *se = malloc(sizeof(*se) * 512);
+        char e[64];
+        int cnt = se ? smb_list(path, se, 512, e, sizeof(e)) : -1;
+        for (int i = 0; i < cnt; i++) {
+            char sub[FS_PATH_MAX * 2];
+            snprintf(sub, sizeof(sub), "%s/%s", path, se[i].name);
+            sum += se[i].dir ? measure(sub, items) : (items ? 1 : se[i].size);
+        }
+        free(se);
+        return sum;
+    }
     struct stat st;
     if (lstat(path, &st) != 0) return 0;
     if (!S_ISDIR(st.st_mode)) return items ? 1 : (long long)st.st_size;
@@ -373,6 +469,35 @@ static long long measure(const char *path, int items)
 /* Recursive delete. count adds each removed item to the job's progress. */
 static int remove_tree(const char *path, int count)
 {
+    if (smb_is_path(path)) {
+        smb_stat_t sst;
+        char err[192];
+        if (!smb_stat(path, &sst)) return 1;
+        if (sst.dir) {
+            smb_entry_t *se = malloc(sizeof(*se) * 512);
+            int cnt = se ? smb_list(path, se, 512, err, sizeof(err)) : -1, ok = cnt >= 0;
+            if (!ok) job_fail("cannot open %s (%s)", path, se ? err : "out of memory");
+            for (int i = 0; ok && i < cnt && (!count || !g_job.cancel); i++) {
+                char sub[FS_PATH_MAX * 2];
+                snprintf(sub, sizeof(sub), "%s/%s", path, se[i].name);
+                ok &= remove_tree(sub, count);
+            }
+            free(se);
+            if (!ok || (count && g_job.cancel)) return 0;
+            if (!smb_rmdir(path, err, sizeof(err))) {
+                job_fail("cannot remove %s (%s)", path, err);
+                return 0;
+            }
+        } else {
+            if (count) job_set_current(path);
+            if (!smb_unlink(path, err, sizeof(err))) {
+                job_fail("cannot remove %s (%s)", path, err);
+                return 0;
+            }
+        }
+        if (count) job_add_done(1);
+        return 1;
+    }
     struct stat st;
     int ok = 1;
     if (lstat(path, &st) != 0) return errno == ENOENT;
@@ -408,58 +533,110 @@ static int remove_tree(const char *path, int count)
 
 static int copy_file(const char *src, const char *dst, char *buf)
 {
-    int in = open(src, O_RDONLY), out = -1, ok = 0;
-    struct stat st;
-    if (in < 0 || fstat(in, &st) != 0) {
-        job_fail("cannot read %s (%s)", src, strerror(errno));
-        if (in >= 0) close(in);
-        return 0;
+    int in_fd = -1, out_fd = -1, ok = 0;
+    smb_file_t *in_sf = NULL, *out_sf = NULL;
+    char e[192] = "";
+    if (smb_is_path(src)) {
+        in_sf = smb_open_read(src, e, sizeof(e));
+        if (!in_sf) {
+            job_fail("cannot read %s (%s)", src, e);
+            return 0;
+        }
+    } else {
+        struct stat st;
+        in_fd = open(src, O_RDONLY);
+        if (in_fd < 0 || fstat(in_fd, &st) != 0) {
+            job_fail("cannot read %s (%s)", src, strerror(errno));
+            if (in_fd >= 0) close(in_fd);
+            return 0;
+        }
     }
-    out = open(dst, O_WRONLY | O_CREAT | O_EXCL, 0666);
-    if (out < 0) {
-        job_fail("cannot write %s (%s)", dst, strerror(errno));
-        close(in);
-        return 0;
+    if (smb_is_path(dst)) {
+        out_sf = smb_open_write(dst, 1, 1, e, sizeof(e));
+        if (!out_sf) {
+            job_fail("cannot write %s (%s)", dst, e);
+            if (in_sf) smb_close(in_sf);
+            else close(in_fd);
+            return 0;
+        }
+    } else {
+        out_fd = open(dst, O_WRONLY | O_CREAT | O_EXCL, 0666);
+        if (out_fd < 0) {
+            job_fail("cannot write %s (%s)", dst, strerror(errno));
+            if (in_sf) smb_close(in_sf);
+            else close(in_fd);
+            return 0;
+        }
     }
     job_set_current(src);
     for (;;) {
         if (g_job.cancel) break;
-        ssize_t r = read(in, buf, COPY_BUF);
+        long long r = in_sf ? smb_read(in_sf, buf, COPY_BUF) : (long long)read(in_fd, buf, COPY_BUF);
         if (r < 0) {
-            job_fail("cannot read %s (%s)", src, strerror(errno));
+            job_fail("cannot read %s (%s)", src, in_sf ? "SMB read error" : strerror(errno));
             break;
         }
         if (r == 0) {
             ok = 1;
             break;
         }
-        ssize_t w = 0;
+        long long w = 0;
         while (w < r) {
-            ssize_t k = write(out, buf + w, (size_t)(r - w));
+            long long k = out_sf ? smb_write(out_sf, buf + w, (size_t)(r - w))
+                                 : (long long)write(out_fd, buf + w, (size_t)(r - w));
             if (k <= 0) break;
             w += k;
         }
         if (w < r) {
-            job_fail("cannot write %s (%s)", dst, errno == ENOSPC ? "drive full" : strerror(errno));
+            job_fail("cannot write %s (%s)", dst,
+                     out_sf ? "SMB write error" : errno == ENOSPC ? "drive full" : strerror(errno));
             break;
         }
         job_add_done(r);
     }
-    close(in);
-    if (close(out) != 0) ok = 0;
+    if (in_sf) smb_close(in_sf);
+    else close(in_fd);
+    if (out_sf) smb_close(out_sf);
+    else if (close(out_fd) != 0) ok = 0;
     return ok;
 }
 
 static int copy_tree(const char *src, const char *dst, char *buf)
 {
+    if (smb_is_path(src)) {
+        smb_stat_t st;
+        char err[192];
+        if (!smb_stat(src, &st)) {
+            job_fail("%s is gone%s", src, "");
+            return 0;
+        }
+        if (!st.dir) return copy_file(src, dst, buf);
+        int mk_ok = smb_is_path(dst) ? smb_mkdir(dst, err, sizeof(err)) : (mkdir(dst, 0777) == 0);
+        if (!mk_ok) {
+            job_fail("cannot create %s (%s)", dst, smb_is_path(dst) ? err : strerror(errno));
+            return 0;
+        }
+        smb_entry_t *se = malloc(sizeof(*se) * 512);
+        int cnt = se ? smb_list(src, se, 512, err, sizeof(err)) : -1, ok = cnt >= 0;
+        if (!ok) job_fail("cannot open %s (%s)", src, se ? err : "out of memory");
+        for (int i = 0; ok && i < cnt && !g_job.cancel; i++) {
+            char s[FS_PATH_MAX * 2], t[FS_PATH_MAX * 2];
+            snprintf(s, sizeof(s), "%s/%s", src, se[i].name);
+            snprintf(t, sizeof(t), "%s/%s", dst, se[i].name);
+            ok = copy_tree(s, t, buf);
+        }
+        free(se);
+        return ok && !g_job.cancel;
+    }
     struct stat st;
     if (lstat(src, &st) != 0) {
         job_fail("%s is gone (%s)", src, strerror(errno));
         return 0;
     }
     if (!S_ISDIR(st.st_mode)) return copy_file(src, dst, buf);
-    if (mkdir(dst, 0777) != 0) {
-        job_fail("cannot create %s (%s)", dst, strerror(errno));
+    int mk_ok = smb_is_path(dst) ? smb_mkdir(dst, (char [192]){0}, 192) : (mkdir(dst, 0777) == 0);
+    if (!mk_ok) {
+        job_fail("cannot create %s (%s)", dst, smb_is_path(dst) ? "SMB mkdir error" : strerror(errno));
         return 0;
     }
     DIR *d = opendir(src);
@@ -476,17 +653,26 @@ static int copy_tree(const char *src, const char *dst, char *buf)
     return ok && !g_job.cancel;
 }
 
+static int path_exists(const char *p)
+{
+    if (smb_is_path(p)) {
+        smb_stat_t st;
+        return smb_stat(p, &st);
+    }
+    struct stat st;
+    return lstat(p, &st) == 0;
+}
+
 /* A free name for base in dir: "name", then "name (1).ext", "name (2).ext"... */
 static void free_target(const char *dir, const char *base, char *out, size_t n)
 {
-    struct stat st;
     snprintf(out, n, "%s/%s", dir, base);
-    if (lstat(out, &st) != 0) return;
+    if (!path_exists(out)) return;
     const char *dot = strrchr(base, '.');
     size_t stem = dot && dot != base ? (size_t)(dot - base) : strlen(base);
     for (int i = 1; i < 10000; i++) {
         snprintf(out, n, "%s/%.*s (%d)%s", dir, (int)stem, base, i, base + stem);
-        if (lstat(out, &st) != 0) return;
+        if (!path_exists(out)) return;
     }
 }
 
@@ -513,7 +699,16 @@ static void *job_main(void *arg)
             char dst[FS_PATH_MAX * 2];
             free_target(g_job.to, base, dst, sizeof(dst));
             struct stat s1, s2;
-            if (g_job.op == JOB_MOVE && stat(src, &s1) == 0 && stat(g_job.to, &s2) == 0 && s1.st_dev == s2.st_dev) {
+            if (g_job.op == JOB_MOVE && smb_is_path(src) && smb_is_path(g_job.to)) {
+                char err_mv[64];
+                job_set_current(src);
+                if (smb_rename(src, dst, err_mv, sizeof(err_mv))) {
+                    job_add_done(measure(dst, 0));
+                    fs_tell_changed(src, dst);
+                    continue;
+                }
+            } else if (g_job.op == JOB_MOVE && !smb_is_path(src) && !smb_is_path(g_job.to) &&
+                       stat(src, &s1) == 0 && stat(g_job.to, &s2) == 0 && s1.st_dev == s2.st_dev) {
                 job_set_current(src);
                 if (rename(src, dst) == 0) {
                     job_add_done(measure(dst, 0));
@@ -790,6 +985,7 @@ int fs_path_busy(const char *path)
 
 int fs_is_fat32(const char *path)
 {
+    if (smb_is_path(path)) return 0;
 #ifdef __PROSPERO__
     struct statfs sf;
     return statfs(path, &sf) == 0 && strstr(sf.f_fstypename, "msdos") != NULL;

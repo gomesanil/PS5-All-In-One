@@ -64,8 +64,23 @@ static int digits_at(const char *s, size_t n)
 /* A file of the folder whose name matches ignoring case */
 static int find_file(const char *dir, const char *name, char *out)
 {
-    struct stat st;
     snprintf(out, ARC_PATH, "%s/%s", dir, name);
+    if (smb_is_path(out)) {
+        smb_stat_t st;
+        if (smb_stat(out, &st) && !st.dir) return 1;
+        smb_entry_t *se = malloc(sizeof(*se) * 512);
+        char err[64];
+        int cnt = se ? smb_list(dir, se, 512, err, sizeof(err)) : -1, found = 0;
+        for (int i = 0; i < cnt && !found; i++) {
+            if (strcasecmp(se[i].name, name) == 0) {
+                snprintf(out, ARC_PATH, "%s/%s", dir, se[i].name);
+                found = 1;
+            }
+        }
+        free(se);
+        return found;
+    }
+    struct stat st;
     if (stat(out, &st) == 0) return 1;
     DIR *d = opendir(dir);
     struct dirent *e;
@@ -188,7 +203,9 @@ long long arc_raw_read(arc_t *a, void *buf, long long n, long long off)
         long long in = off + got - a->start[i], k = a->parts.size[i] - in;
         if (k > n - got) k = n - got;
         while (k > 0) {
-            ssize_t r = pread(a->parts.fd[i], (char *)buf + got, (size_t)k, (off_t)in);
+            long long r = (a->parts.sf && a->parts.sf[i])
+                              ? smb_pread(a->parts.sf[i], (char *)buf + got, (size_t)k, in)
+                              : (long long)pread(a->parts.fd[i], (char *)buf + got, (size_t)k, (off_t)in);
             if (r <= 0) return -1;
             got += r;
             in += r;
@@ -421,8 +438,10 @@ const arc_parts_t *arc_parts(const arc_t *a)
 void arc_close(arc_t *a)
 {
     if (!a) return;
-    for (int i = 0; a->parts.fd && i < a->parts.n; i++)
+    for (int i = 0; a->parts.fd && i < a->parts.n; i++) {
         if (a->parts.fd[i] >= 0) close(a->parts.fd[i]);
+        if (a->parts.sf && a->parts.sf[i]) smb_close(a->parts.sf[i]);
+    }
     for (int i = 0; i < a->nseg; i++) free(a->seg[i].mem);
     while (a->ciphers) {
         arc_cipher_t *c = a->ciphers;
@@ -434,6 +453,7 @@ void arc_close(arc_t *a)
     }
     free(a->parts.path);
     free(a->parts.fd);
+    free(a->parts.sf);
     free(a->parts.size);
     free(a->start);
     free(a->seg);
@@ -462,20 +482,34 @@ arc_t *arc_open(const char *path, const char *password, int *code, char *err, si
     }
     int n = a->parts.n;
     a->parts.fd = malloc(sizeof(int) * (size_t)n);
+    a->parts.sf = calloc((size_t)n, sizeof(smb_file_t *));
     a->parts.size = calloc((size_t)n, sizeof(long long));
     a->start = calloc((size_t)n, sizeof(long long));
-    if (!a->parts.fd || !a->parts.size || !a->start) goto fail;
+    if (!a->parts.fd || !a->parts.sf || !a->parts.size || !a->start) goto fail;
     for (int i = 0; i < n; i++) a->parts.fd[i] = -1;
     for (int i = 0; i < n; i++) {
-        struct stat st;
-        a->parts.fd[i] = open(a->parts.path[i], O_RDONLY);
-        if (a->parts.fd[i] < 0 || fstat(a->parts.fd[i], &st) != 0) {
-            snprintf(err, errn, "cannot read %s", strrchr(a->parts.path[i], '/') + 1);
-            goto fail;
+        if (smb_is_path(a->parts.path[i])) {
+            smb_stat_t sst;
+            char serr[128] = "";
+            a->parts.sf[i] = smb_open_read(a->parts.path[i], serr, sizeof(serr));
+            if (!a->parts.sf[i] || !smb_stat(a->parts.path[i], &sst)) {
+                snprintf(err, errn, "cannot read %s", strrchr(a->parts.path[i], '/') + 1);
+                goto fail;
+            }
+            a->start[i] = a->raw_size;
+            a->parts.size[i] = sst.size;
+            a->raw_size += a->parts.size[i];
+        } else {
+            struct stat st;
+            a->parts.fd[i] = open(a->parts.path[i], O_RDONLY);
+            if (a->parts.fd[i] < 0 || fstat(a->parts.fd[i], &st) != 0) {
+                snprintf(err, errn, "cannot read %s", strrchr(a->parts.path[i], '/') + 1);
+                goto fail;
+            }
+            a->start[i] = a->raw_size;
+            a->parts.size[i] = (long long)st.st_size;
+            a->raw_size += a->parts.size[i];
         }
-        a->start[i] = a->raw_size;
-        a->parts.size[i] = (long long)st.st_size;
-        a->raw_size += a->parts.size[i];
     }
     if (arc_raw_read(a, sig, 8, 0) != 8) memset(sig, 0, 8);
     if (!memcmp(sig, "Rar!\x1a\x07\x01\x00", 8)) *code = arc_rar5(a, password, err, errn);
