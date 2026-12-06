@@ -6,6 +6,15 @@
 #include <stddef.h>
 
 #define SETTINGS_KEY_MAX 128
+#define SETTINGS_SMB_MAX 8
+
+typedef struct {
+    int id;
+    char url[512];
+    char user[128];
+    char pass[128];
+    char label[64];
+} smb_share_t;
 
 /* Loads state_dir/settings.json. */
 void settings_init(const char *state_dir);
@@ -36,5 +45,17 @@ int settings_torbox_key(char *out, size_t n);
 
 /* Saves the TorBox key; "" removes it. */
 void settings_set_torbox_key(const char *key);
+
+/* Copies configured SMB shares into out (up to max). Returns count. */
+int settings_smb_list(smb_share_t *out, int max);
+
+/* Adds or updates an SMB share. Returns its id (>0), or 0 with err set. */
+int settings_smb_add(const char *url, const char *user, const char *pass, const char *label, char *err, size_t errn);
+
+/* Removes an SMB share by id. Returns 1 if found. */
+int settings_smb_remove(int id);
+
+/* Looks up credentials for host/share. Returns 1 if configured. */
+int settings_smb_creds(const char *host, const char *share, char *user, size_t un, char *pass, size_t pn);
 
 #endif /* SETTINGS_H */
