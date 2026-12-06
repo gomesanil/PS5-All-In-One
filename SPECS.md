@@ -108,7 +108,7 @@ A magnet link goes through the user's TorBox account (`torbox.c`, maintainer, 5 
 3. Every 5 seconds `GET /torrents/mylist?id=` (with `bypass_cache`) gives its progress, which the page shows. It is ready when `download_finished` and `download_present` are true. A torrent TorBox queued comes back without an id: it is looked for by its hash in the list.
 4. One file: it becomes a download. Several: the page asks which, all ticked at first.
 5. Each file is a download whose link is `https://api.torbox.app/v1/api/torrents/requestdl?torrent_id=&file_id=`, without the key. At every start, `probe` asks TorBox for the file's link with the key added, as a page link is resolved. The link TorBox gives lasts 3 hours: when a download stops getting bytes, the engine asks for a new one and goes on.
-6. These downloads use 4 connections: TorBox asks download managers for "4 or less", and answers more with 429 (support article, 5 Dec).
+6. These downloads use the connections picked on the page. TorBox asks download managers for "4 or less" (support article, 5 Dec), but more worked on the PS5, and the engine goes on with the ones it accepts (maintainer, 5 Dec).
 
 Only `api.torbox.app` and the hosts of the file links it gives are asked, and only once a key is saved (maintainer's decision, 5 Dec). Removing a torrent from the page leaves it in the TorBox account. On the PC the API's address can be changed with `PS5DM_TORBOX`, for the mock server.
 
@@ -196,7 +196,7 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `DELETE /api/pkg/<id>` | Takes one off the list, unless the PS5 is installing it |
 | `POST /api/catch` | `{download}`: open the page of a failed download on the PS5 again and look for the link |
 | `POST /api/catch/pick`, `/cancel` | `{file}`: take one of the files found; stop looking |
-| `POST /api/torbox` | `{magnet, dir}`: send a magnet link to TorBox. `400` without a key. |
+| `POST /api/torbox` | `{magnet, dir, connections?}`: send a magnet link to TorBox. `400` without a key. |
 | `POST /api/torbox/key` | `{key}`: check the key with TorBox and save it; `""` removes it |
 | `POST /api/torbox/pick` | `{id, files: [file ids]}`: download these files of a torrent that asks |
 | `DELETE /api/torbox/<id>` | Take a magnet link off the list. It stays in the TorBox account. |

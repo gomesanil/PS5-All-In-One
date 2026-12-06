@@ -375,7 +375,7 @@ static void api_torbox(int fd, const char *method, const char *rest, const char 
     char err[192] = "", dir[FS_PATH_MAX], key[256] = "";
     if (!rest[0] && !strcmp(method, "POST")) {
         int ok = json_str(body, "magnet", magnet, sizeof(magnet)) && json_str(body, "dir", dir, sizeof(dir));
-        respond_result(fd, ok && tb_add(magnet, dir, err, sizeof(err)), err[0] ? err : "magnet and dir are required");
+        respond_result(fd, ok && tb_add(magnet, dir, (int)json_num(body, "connections", 0), err, sizeof(err)), err[0] ? err : "magnet and dir are required");
         memset(magnet, 0, sizeof(magnet));
     } else if (!strcmp(rest, "/key") && !strcmp(method, "POST")) {
         int ok = json_str(body, "key", key, sizeof(key));

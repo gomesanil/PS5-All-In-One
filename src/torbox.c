@@ -19,7 +19,7 @@
  * usual engine. Only api.torbox.app and the file links it gives are asked, with the user's key. */
 
 #define TB_API      "https://api.torbox.app/v1/api"
-/* TorBox asks download managers for "4 or less" connections, and answers more with 429 (support, 5 Dec) */
+/* TorBox asks download managers for "4 or less" connections; the user picks (maintainer, 5 Dec) */
 #define TB_CONNS    4
 #define MAX_JOBS    16
 #define MAGNET_MAX  4096
@@ -34,7 +34,7 @@ enum { J_ADDING, J_WAITING, J_CHOOSE, J_FAILED };
 static const char *const k_state[] = { "adding", "waiting", "choose", "failed" };
 
 typedef struct {
-    int used, id, state, torrent_id, tries;
+    int used, id, state, torrent_id, tries, conns;
     char hash[64], name[256], dir[FS_PATH_MAX], magnet[MAGNET_MAX], error[192];
     double progress;
     long long size, speed, next;
@@ -287,7 +287,8 @@ static void save_locked(void)
         if (!j->used) continue;
         /* The files are asked for again after a restart */
         int st = j->state == J_CHOOSE ? J_WAITING : j->state;
-        jb_printf(&b, "%s{\"id\":%d,\"torrent_id\":%d,\"state\":\"%s\",\"hash\":", first ? "" : ",", j->id, j->torrent_id, k_state[st]);
+        jb_printf(&b, "%s{\"id\":%d,\"torrent_id\":%d,\"conns\":%d,\"state\":\"%s\",\"hash\":", first ? "" : ",", j->id, j->torrent_id,
+                  j->conns, k_state[st]);
         jb_str(&b, j->hash);
         jb_printf(&b, ",\"name\":");
         jb_str(&b, j->name);
@@ -323,6 +324,7 @@ static void load(void)
             memset(j, 0, sizeof(*j));
             j->id = (int)json_num(item, "id", 0);
             j->torrent_id = (int)json_num(item, "torrent_id", 0);
+            j->conns = (int)json_num(item, "conns", TB_CONNS);
             json_str(item, "hash", j->hash, sizeof(j->hash));
             json_str(item, "name", j->name, sizeof(j->name));
             json_str(item, "dir", j->dir, sizeof(j->dir));
@@ -353,7 +355,8 @@ static void fail_locked(job_t *j, const char *msg)
 }
 
 /* Each file a download of its own. Returns how many were added; err says why one was not. */
-static int add_files(int id, const char *dir, int torrent_id, const tb_file_t *files, const int *ids, int n, char *err, size_t errn)
+static int add_files(int id, const char *dir, int conns, int torrent_id, const tb_file_t *files, const int *ids, int n, char *err,
+                     size_t errn)
 {
     char url[512], name[256];
     int added = 0;
@@ -364,7 +367,7 @@ static int add_files(int id, const char *dir, int torrent_id, const tb_file_t *f
         if (!f) continue;
         snprintf(url, sizeof(url), "%s/torrents/requestdl?torrent_id=%d&file_id=%d", api_base(), torrent_id, f->id);
         fs_clean_name(f->name, name, sizeof(name));
-        if (dl_add(url, dir, name, TB_CONNS, 1, NULL, err, errn)) added++;
+        if (dl_add(url, dir, name, conns > 0 ? conns : TB_CONNS, 1, NULL, err, errn)) added++;
     }
     log_line("torbox %d: %d of %d file(s) added to the downloads", id, added, n);
     return added;
@@ -427,7 +430,7 @@ static void step_follow(int id, const char *key)
     static int ids[TB_MAX_FILES];
     char err[192] = "", dir[FS_PATH_MAX];
     const char *data = NULL, *obj;
-    int status = 0, torrent_id;
+    int status = 0, torrent_id, conns = 0;
     pthread_mutex_lock(&g_lock);
     job_t *j = find(id);
     torrent_id = j ? j->torrent_id : 0;
@@ -478,12 +481,13 @@ static void step_follow(int id, const char *key)
         ids[0] = j->file[0].id;
         snprintf(dir, sizeof(dir), "%s", j->dir);
         torrent_id = j->torrent_id;
+        conns = j->conns;
     }
     pthread_mutex_unlock(&g_lock);
 
     /* One file: no question */
     if (!one) return;
-    int added = add_files(id, dir, torrent_id, files, ids, 1, err, sizeof(err));
+    int added = add_files(id, dir, conns, torrent_id, files, ids, 1, err, sizeof(err));
     pthread_mutex_lock(&g_lock);
     j = find(id);
     if (j && added) {
@@ -553,7 +557,7 @@ void tb_stop(void)
     pthread_mutex_unlock(&g_lock);
 }
 
-int tb_add(const char *magnet, const char *dir, char *err, size_t errn)
+int tb_add(const char *magnet, const char *dir, int conns, char *err, size_t errn)
 {
     char resolved[FS_PATH_MAX], key[SETTINGS_KEY_MAX];
     struct stat st;
@@ -583,6 +587,7 @@ int tb_add(const char *magnet, const char *dir, char *err, size_t errn)
     j->used = 1;
     j->id = g_next_id++;
     j->state = J_ADDING;
+    j->conns = conns > 0 && conns <= DL_MAX_CONNS ? conns : TB_CONNS;
     snprintf(j->magnet, sizeof(j->magnet), "%s", magnet);
     snprintf(j->dir, sizeof(j->dir), "%s", resolved);
     tb_magnet_name(magnet, j->name, sizeof(j->name));
@@ -597,7 +602,7 @@ int tb_pick(int id, const int *ids, int n, char *err, size_t errn)
 {
     static tb_file_t files[TB_MAX_FILES];
     char dir[FS_PATH_MAX];
-    int torrent_id = 0;
+    int torrent_id = 0, conns = 0;
     pthread_mutex_lock(&g_lock);
     job_t *j = find(id);
     int ok = j && j->state == J_CHOOSE;
@@ -605,6 +610,7 @@ int tb_pick(int id, const int *ids, int n, char *err, size_t errn)
         memcpy(files, j->file, sizeof(files));
         snprintf(dir, sizeof(dir), "%s", j->dir);
         torrent_id = j->torrent_id;
+        conns = j->conns;
     }
     pthread_mutex_unlock(&g_lock);
     if (!ok) {
@@ -615,7 +621,7 @@ int tb_pick(int id, const int *ids, int n, char *err, size_t errn)
         snprintf(err, errn, "no file was chosen");
         return 0;
     }
-    int added = add_files(id, dir, torrent_id, files, ids, n, err, errn);
+    int added = add_files(id, dir, conns, torrent_id, files, ids, n, err, errn);
     pthread_mutex_lock(&g_lock);
     j = find(id);
     if (j && added) {

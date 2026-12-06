@@ -75,18 +75,6 @@ header h1 {
   display: flex; align-items: baseline; gap: 8px;
 }
 header .ver { color: var(--ink-dim); font-size: .72em; font-weight: 400; }
-.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-mute); flex: none; position: relative; }
-.dot.on { background: var(--ok); box-shadow: 0 0 10px rgba(52, 211, 153, .85); }
-.dot.on::after {
-  content: ""; position: absolute; inset: -4px; border-radius: 50%;
-  border: 1.5px solid rgba(52, 211, 153, .55);
-  animation: hz-pulse 2.2s ease-out infinite;
-}
-.dot.off { background: var(--bad); box-shadow: 0 0 10px rgba(248, 113, 113, .7); }
-@keyframes hz-pulse {
-  0% { transform: scale(.8); opacity: .9; }
-  100% { transform: scale(2.1); opacity: 0; }
-}
 
 nav {
   display: inline-flex; gap: 4px; padding: 4px;
@@ -236,6 +224,8 @@ select option { background: #0f172a; color: #f1f5ff; }
 .dl:first-child { border-top: 0; padding-top: 0; }
 .dl:last-child { padding-bottom: 0; }
 #tb-list .dl:last-child { padding-bottom: 18px; }
+#tb-card summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+#tb-card[open] summary { margin-bottom: 12px; }
 #tb-list:not(:empty) + #dl-list .dl:first-child { border-top: 1px solid var(--line); padding-top: 18px; }
 .dl .name { font-weight: 600; font-size: 1.02em; word-break: break-all; color: #fff; }
 .badge {
@@ -464,7 +454,6 @@ footer .support-foot { color: #f9a8d4; }
       <div class="logo" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
       </div>
-      <span class="dot" id="dot"></span>
       <div class="title-wrap">
         <h1>PS5 Download Manager<span class="ver" id="ver"></span></h1>
       </div>
@@ -532,10 +521,10 @@ footer .support-foot { color: #f9a8d4; }
           <div class="row" style="margin-top:16px"><button class="btn primary" id="start" data-t="download" style="width:100%"></button></div>
           <p class="msg" id="add-msg" hidden></p>
         </div>
-        <div class="card" id="tb-card">
-          <h2>TorBox</h2>
+        <details class="card" id="tb-card">
+          <summary>TorBox</summary>
           <div id="tb-key"></div>
-        </div>
+        </details>
       </div>
       <div class="dl-main">
         <div class="card">
@@ -698,7 +687,7 @@ const I18N = {
     tb_hint: "Paste a magnet link in the box above and TorBox downloads the torrent for the PS5. It needs your TorBox API key: torbox.app, Settings, API key.",
     tb_key: "TorBox API key", tb_save: "Save key", tb_saved: "TorBox key saved. Paste a magnet link in the box above.", tb_remove_key: "Remove key",
     tb_key_ok: "Key accepted.", tb_need_key: "A magnet link needs your TorBox key. Save it in the TorBox box.",
-    tb_added: "Sent to TorBox. The files download here when TorBox has them.", tb_magnet: "Magnet link",
+    tb_magnet: "Magnet link",
     tb_st_adding: "Sending to TorBox", tb_st_waiting: "In TorBox", tb_st_choose: "Choose", tb_st_failed: "Failed",
     tb_in: "TorBox has", tb_choose: "Which files do you want?", tb_take: "Download the ticked files", tb_none: "Tick at least one file.",
     tb_retrying: "TorBox did not answer. Trying again. ({error})", tb_remove: "Remove",
@@ -783,7 +772,7 @@ const I18N = {
     tb_hint: "Cole um link magnet na caixa acima e o TorBox baixa o torrent para o PS5. Precisa da sua chave da API do TorBox: torbox.app, Settings, API key.",
     tb_key: "Chave da API do TorBox", tb_save: "Salvar chave", tb_saved: "Chave do TorBox salva. Cole um link magnet na caixa acima.", tb_remove_key: "Remover chave",
     tb_key_ok: "Chave aceita.", tb_need_key: "Um link magnet precisa da sua chave do TorBox. Salve ela na caixa do TorBox.",
-    tb_added: "Enviado ao TorBox. Os arquivos são baixados aqui quando o TorBox terminar.", tb_magnet: "Link magnet",
+    tb_magnet: "Link magnet",
     tb_st_adding: "Enviando ao TorBox", tb_st_waiting: "No TorBox", tb_st_choose: "Escolha", tb_st_failed: "Falhou",
     tb_in: "O TorBox tem", tb_choose: "Quais arquivos você quer?", tb_take: "Baixar os marcados", tb_none: "Marque pelo menos um arquivo.",
     tb_retrying: "O TorBox não respondeu. Tentando de novo. ({error})", tb_remove: "Remover",
@@ -1107,22 +1096,18 @@ $("show-log").onclick = function () { showTab("log"); window.scrollTo(0, 0); };
 $("lang").onchange = function () { lang = $("lang").value; langFromUser = true; store("ps5dm.lang", lang); applyLang(); };
 
 /* ---------- state ---------- */
-let state = null, online = true;
+let state = null;
 async function poll() {
   try {
     const r = await fetch("/api/state", { cache: "no-store" });
     state = await r.json();
-    online = true;
     if (!langFromUser && state.lang && state.lang !== lang) { lang = state.lang; applyLang(); }
     $("ver").textContent = "v" + state.version;
     renderPhone();
     renderDownloads(); renderJob(); renderSettings(); renderCatch(); renderTorbox();
     if (tab === "dl") { loadHistory(); loadExtractions(); }
     if (tab === "pkg") loadPkg();
-  } catch (e) {
-    online = false;
-  }
-  $("dot").className = "dot " + (online ? "on" : "off");
+  } catch (e) { /* offline: the next poll tries again */ }
 }
 
 /* ---------- speed limit and favourite folders ---------- */
@@ -1249,13 +1234,13 @@ $("start").onclick = async function () {
   if (!url) { addMsg(t("need_url"), true); return; }
   if (!dlFolder) { addMsg(t("need_folder"), true); return; }
   const magnet = /^magnet:/i.test(url);
-  if (magnet && state && state.settings && !state.settings.torbox) { addMsg(t("tb_need_key"), true); return; }
+  if (magnet && state && state.settings && !state.settings.torbox) { addMsg(t("tb_need_key"), true); $("tb-card").open = true; return; }
   $("start").disabled = true;
   try {
-    if (magnet) await api("POST", "/api/torbox", { magnet: url, dir: dlFolder });
+    if (magnet) await api("POST", "/api/torbox", { magnet: url, dir: dlFolder, connections: parseInt($("conns").value, 10) });
     else await api("POST", "/api/downloads", Object.assign({ dir: dlFolder, connections: parseInt($("conns").value, 10) }, readLink(url)));
     $("url").value = "";
-    addMsg(t(magnet ? "tb_added" : "added"), false);
+    addMsg(t("added"), false);
     setTimeout(function () { addMsg(""); }, 3000);
     poll();
   } catch (e) { addMsg(e.message, true); }

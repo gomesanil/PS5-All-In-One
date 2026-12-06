@@ -31,8 +31,9 @@ int tb_init(const char *state_dir);
 /* Stops following and saves the list. */
 void tb_stop(void);
 
-/* Sends a magnet link to TorBox; its files go to dir when they are ready. Returns its id, or 0 with err set. */
-int tb_add(const char *magnet, const char *dir, char *err, size_t errn);
+/* Sends a magnet link to TorBox; its files go to dir with conns connections each (0 for TorBox's 4) when they are
+ * ready. Returns its id, or 0 with err set. */
+int tb_add(const char *magnet, const char *dir, int conns, char *err, size_t errn);
 
 /* Asks TorBox whether key works. Returns 0 with err set. */
 int tb_check_key(const char *key, char *err, size_t errn);

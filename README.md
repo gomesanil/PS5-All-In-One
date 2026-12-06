@@ -55,7 +55,7 @@ The page is in English and Portuguese.
 
 To find that link, the payload reads the memory of the PS5's browser. It does so only after you give it a link that opens a page, only for those 2 minutes, changes nothing there and keeps nothing but the link. It asks the hosts of the likely links whether they are the file.
 
-- Magnet links, if you have a [TorBox](https://torbox.app) account. Save your TorBox API key in the TorBox box of the page once, then paste magnet links like any other link. TorBox downloads the torrent on its servers, and the PS5 then downloads the files from TorBox, with 4 connections each, as TorBox asks. With several files, the page asks which ones you want. The key stays on the console and is sent only to TorBox.
+- Magnet links, if you have a [TorBox](https://torbox.app) account. Open the TorBox box under the link box and save your TorBox API key once, then paste magnet links like any other link. TorBox downloads the torrent on its servers, and the PS5 then downloads the files from TorBox, with the connections you picked. With several files, the page asks which ones you want. The key stays on the console and is sent only to TorBox.
 
 Torrent files, torrents without TorBox, and Mega do not work.
 
