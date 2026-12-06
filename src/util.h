@@ -7,6 +7,9 @@
 /* Milliseconds from a monotonic clock. */
 long long now_ms(void);
 
+/* Microseconds from a monotonic clock. */
+long long now_us(void);
+
 /* Sleeps for ms milliseconds. */
 void sleep_ms(int ms);
 

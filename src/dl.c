@@ -31,6 +31,7 @@
 #define SPACE_MARGIN  (16LL * 1024 * 1024)
 #define PAGE_MSG      "the link opens a web page, not a file"
 #define DEFAULT_CONNS 32
+#define DL_MAX_ACTIVE 3
 #define MAX_REFRESH   3                     /* new links asked for in a run without progress */
 #define OPTS_MSG      "the cookie and the other headers must be one line each"
 
@@ -56,19 +57,20 @@ typedef struct {
 } worker_t;
 
 struct dl {
-    int used, id;
+    int used, id, order;
     char url[HTTP_URL_MAX];
     char link[HTTP_URL_MAX];    /* the file's link: url, or what its site's page leads to */
     char final_url[HTTP_URL_MAX];
     char dir[FS_PATH_MAX];
     char name[256];
     http_opts_t opts;           /* never logged nor shown; forgotten when the file is complete */
-    int conns, insecure;
+    int conns, insecure, auto_extract;
     int state;
     char error[192];
     int cert_error;
     int page_error;             /* the link gave a web page, not a file */
     int open;                   /* the user just gave this link: if it is a page, it is opened */
+    int opening;                /* page opener callback is running; state appears running until it returns */
     int looked;                 /* a queued link was already looked at */
     long long size;
     int ranges;
@@ -86,19 +88,25 @@ struct dl {
     worker_t w[DL_MAX_CONNS];
 };
 
+typedef struct {
+    pthread_t th;
+    int busy, joinable;
+    dl_t *dl;
+} runner_t;
+
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static dl_t g_dl[MAX_DL];
 static int g_next_id = 1;
+static int g_next_order = 1;
 static char g_state_dir[FS_PATH_MAX];
 static int g_dirty;
 static volatile int g_running;
 static pthread_t g_sched;
-static pthread_t g_runner;
-static int g_runner_busy, g_runner_joinable;
-static dl_t *g_runner_dl;
+static runner_t g_runners[DL_MAX_ACTIVE];
 static pthread_t g_look;
 static int g_look_busy, g_look_joinable;
 static int (*g_open_page)(int id);
+static void (*g_done_hook)(const char *path, const char *dir);
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -191,19 +199,36 @@ static char *opt_of(dl_t *d, int k)
     return (char *)&d->opts + k_opt[k].at;
 }
 
+/* Indices of used entries sorted by order ascending. Called with g_lock held. */
+static int sorted_used_locked(int *idx)
+{
+    int n = 0;
+    for (int i = 0; i < MAX_DL; i++)
+        if (g_dl[i].used) idx[n++] = i;
+    for (int i = 1; i < n; i++) {
+        int cur = idx[i], j = i - 1;
+        while (j >= 0 && g_dl[idx[j]].order > g_dl[cur].order) {
+            idx[j + 1] = idx[j];
+            j--;
+        }
+        idx[j + 1] = cur;
+    }
+    return n;
+}
+
 /* queue.json: the list. Called with g_lock held. */
 static void save_queue_locked(void)
 {
     jb_t b;
     char path[FS_PATH_MAX + 16];
+    int idx[MAX_DL];
+    int n = sorted_used_locked(idx);
     jb_init(&b);
     jb_printf(&b, "{\"next_id\":%d,\"downloads\":[", g_next_id);
-    int first = 1;
-    for (int i = 0; i < MAX_DL; i++) {
-        dl_t *d = &g_dl[i];
-        if (!d->used) continue;
+    for (int i = 0; i < n; i++) {
+        dl_t *d = &g_dl[idx[i]];
         int st = d->state == ST_RUNNING ? ST_QUEUED : d->state;
-        jb_printf(&b, "%s{\"id\":%d,\"url\":", first ? "" : ",", d->id);
+        jb_printf(&b, "%s{\"id\":%d,\"order\":%d,\"url\":", i ? "," : "", d->id, d->order);
         jb_str(&b, d->url);
         jb_printf(&b, ",\"dir\":");
         jb_str(&b, d->dir);
@@ -217,8 +242,7 @@ static void save_queue_locked(void)
             jb_printf(&b, ",\"%s\":", k_opt[k].key);
             jb_str(&b, opt_of(d, k));
         }
-        jb_printf(&b, ",\"cert_error\":%d,\"page_error\":%d}", d->cert_error, d->page_error);
-        first = 0;
+        jb_printf(&b, ",\"cert_error\":%d,\"page_error\":%d,\"extract\":%d}", d->cert_error, d->page_error, d->auto_extract);
     }
     jb_printf(&b, "]}\n");
     snprintf(path, sizeof(path), "%s/queue.json", g_state_dir);
@@ -302,6 +326,8 @@ static void load_queue(void)
         d->id = (int)json_num(item, "id", 0);
         if (d->id <= 0 || !json_str(item, "url", d->url, sizeof(d->url)) || !json_str(item, "dir", d->dir, sizeof(d->dir)))
             continue;
+        d->order = (int)json_num(item, "order", g_next_order);
+        if (d->order >= g_next_order) g_next_order = d->order + 1;
         json_str(item, "name", d->name, sizeof(d->name));
         d->conns = (int)json_num(item, "conns", DEFAULT_CONNS);
         d->insecure = json_bool(item, "insecure", 0);
@@ -310,6 +336,7 @@ static void load_queue(void)
         json_str(item, "error", d->error, sizeof(d->error));
         d->cert_error = json_bool(item, "cert_error", 0);
         d->page_error = json_bool(item, "page_error", 0);
+        d->auto_extract = json_bool(item, "extract", 0);
         for (int k = 0; k < 4; k++) json_str(item, k_opt[k].key, opt_of(d, k), k_opt[k].size);
         json_str(item, "state", st, sizeof(st));
         d->state = ST_QUEUED;
@@ -411,16 +438,20 @@ static void pace(dl_t *d, long long bytes)
     static long long free_at, for_limit;   /* microseconds */
     long long limit = settings_limit();
     if (limit <= 0) return;
-    long long now = now_ms() * 1000;
+    long long now = now_us();
     pthread_mutex_lock(&lock);
-    if (free_at < now || for_limit != limit) free_at = now;
+    if (free_at < now - 200000LL || for_limit != limit) free_at = now;
     for_limit = limit;
-    free_at += bytes * 1000000 / limit;
+    free_at += bytes * 1000000LL / limit;
     long long wait = free_at - now;
     pthread_mutex_unlock(&lock);
-    while (wait > 0 && !d->stop && settings_limit() == limit) {
-        sleep_ms(wait < 100000 ? (int)(wait / 1000) + 1 : 100);
-        wait -= 100000;
+    while (wait > 0 && !d->stop) {
+        long long cur = settings_limit();
+        if (cur <= 0 || cur != limit) break;
+        long long slice = wait < 15000 ? wait : 15000;
+        int ms = (int)((slice + 999) / 1000);
+        sleep_ms(ms > 0 ? ms : 1);
+        wait -= ms * 1000LL;
     }
 }
 
@@ -600,6 +631,7 @@ static int fail_locked(dl_t *d, const char *msg, int cert, char *name, size_t n)
 {
     int open = d->open && d->page_error && g_open_page;
     d->state = ST_FAILED;
+    d->opening = open;
     snprintf(d->error, sizeof(d->error), "%s", msg);
     d->cert_error = cert;
     d->speed = 0;
@@ -611,10 +643,16 @@ static int fail_locked(dl_t *d, const char *msg, int cert, char *name, size_t n)
 }
 
 /* Outside the lock: opening the page asks for the download's link */
-static void tell_failed(int id, const char *msg, const char *name, int open)
+static void tell_failed(dl_t *d, int id, const char *msg, const char *name, int open)
 {
     log_line("dl %d: failed: %s", id, msg);
-    if (!open || !g_open_page(id)) notify_ps5(ui_text(UI_DL_FAILED), name);
+    int opened = open && g_open_page(id);
+    if (open) {
+        pthread_mutex_lock(&g_lock);
+        if (d->id == id) d->opening = 0;
+        pthread_mutex_unlock(&g_lock);
+    }
+    if (!opened) notify_ps5(ui_text(UI_DL_FAILED), name);
 }
 
 static void fail(dl_t *d, const char *msg, int cert)
@@ -623,7 +661,7 @@ static void fail(dl_t *d, const char *msg, int cert)
     pthread_mutex_lock(&g_lock);
     int id = d->id, open = fail_locked(d, msg, cert, name, sizeof(name));
     pthread_mutex_unlock(&g_lock);
-    tell_failed(id, msg, name, open);
+    tell_failed(d, id, msg, name, open);
 }
 
 /* A name for the file that is free in its folder and among the other downloads there */
@@ -734,7 +772,7 @@ static void *look_main(void *arg)
             open = fail_locked(d, PAGE_MSG, 0, name, sizeof(name));
         }
         pthread_mutex_unlock(&g_lock);
-        if (ok) tell_failed(id, PAGE_MSG, name, open);
+        if (ok) tell_failed(d, id, PAGE_MSG, name, open);
     }
     memset(&opts, 0, sizeof(opts));
     pthread_mutex_lock(&g_lock);
@@ -747,13 +785,24 @@ static void *look_main(void *arg)
  * gives the same file. */
 static int refresh_link(dl_t *d)
 {
-    static char link[HTTP_URL_MAX], final_url[HTTP_URL_MAX];
+    char *link = malloc(HTTP_URL_MAX), *final_url = malloc(HTTP_URL_MAX);
     char where[300];
     http_info_t info;
-    if (d->stop || !probe(d->url, d->insecure, &d->opts, link, final_url, &info) || info.page) return 0;
+    if (!link || !final_url) {
+        free(link);
+        free(final_url);
+        return 0;
+    }
+    if (d->stop || !probe(d->url, d->insecure, &d->opts, link, final_url, &info) || info.page) {
+        free(link);
+        free(final_url);
+        return 0;
+    }
     long long size = info.status == 206 && info.range_total > 0 ? info.range_total : -1;
     if (size != d->size) {
         log_line("dl %d: a new link was asked for, but its size is %lld", d->id, size);
+        free(link);
+        free(final_url);
         return 0;
     }
     pthread_mutex_lock(&g_lock);
@@ -762,6 +811,8 @@ static int refresh_link(dl_t *d)
     pthread_mutex_unlock(&g_lock);
     http_url_for_log(final_url, where, sizeof(where));
     log_line("dl %d: the file's link was asked for again: %s", d->id, where);
+    free(link);
+    free(final_url);
     return 1;
 }
 
@@ -977,10 +1028,14 @@ static void run(dl_t *d)
         memset(&d->opts, 0, sizeof(d->opts));
         d->speed = 0;
         d->error[0] = 0;
+        int ae = d->auto_extract;
+        char done_dir[FS_PATH_MAX];
+        snprintf(done_dir, sizeof(done_dir), "%s", d->dir);
         g_dirty = 1;
         pthread_mutex_unlock(&g_lock);
         log_line("dl %d: done: %s", d->id, final_path);
         notify_ps5(ui_text(UI_DL_DONE), d->name);
+        if (ae && g_done_hook) g_done_hook(final_path, done_dir);
         return;
     }
     save_part(d);
@@ -1000,8 +1055,13 @@ static void *runner_main(void *arg)
     dl_t *d = arg;
     run(d);
     pthread_mutex_lock(&g_lock);
-    g_runner_busy = 0;
-    g_runner_dl = NULL;
+    for (int i = 0; i < DL_MAX_ACTIVE; i++) {
+        if (g_runners[i].dl == d) {
+            g_runners[i].busy = 0;
+            g_runners[i].dl = NULL;
+            break;
+        }
+    }
     pthread_mutex_unlock(&g_lock);
     return NULL;
 }
@@ -1011,35 +1071,52 @@ static void *sched_main(void *arg)
     (void)arg;
     while (g_running) {
         pthread_mutex_lock(&g_lock);
-        if (!g_runner_busy && g_runner_joinable) {
-            pthread_mutex_unlock(&g_lock);
-            pthread_join(g_runner, NULL);
-            pthread_mutex_lock(&g_lock);
-            g_runner_joinable = 0;
+        for (int r = 0; r < DL_MAX_ACTIVE; r++) {
+            if (!g_runners[r].busy && g_runners[r].joinable) {
+                pthread_t th = g_runners[r].th;
+                pthread_mutex_unlock(&g_lock);
+                pthread_join(th, NULL);
+                pthread_mutex_lock(&g_lock);
+                g_runners[r].joinable = 0;
+            }
         }
-        if (!g_runner_busy && !g_runner_joinable) {
+        int active = 0, limit_conc = settings_concurrent();
+        if (limit_conc < 1) limit_conc = 1;
+        if (limit_conc > DL_MAX_ACTIVE) limit_conc = DL_MAX_ACTIVE;
+        for (int r = 0; r < DL_MAX_ACTIVE; r++)
+            if (g_runners[r].busy || g_runners[r].joinable) active++;
+
+        while (active < limit_conc) {
+            int slot = -1;
+            for (int r = 0; r < DL_MAX_ACTIVE; r++)
+                if (!g_runners[r].busy && !g_runners[r].joinable) { slot = r; break; }
+            if (slot < 0) break;
+            dl_t *best = NULL;
             for (int i = 0; i < MAX_DL; i++) {
                 dl_t *d = &g_dl[i];
                 if (!d->used || d->state != ST_QUEUED) continue;
-                d->state = ST_RUNNING;
-                d->stop = STOP_NONE;
-                d->error[0] = 0;
-                d->cert_error = d->page_error = 0;
-                d->speed = d->avg = 0;
-                d->active = 0;
-                g_runner_busy = 1;
-                g_runner_dl = d;
-                if (thread_start(&g_runner, runner_main, d, "download")) {
-                    g_runner_joinable = 1;
-                } else {
-                    g_runner_busy = 0;
-                    g_runner_dl = NULL;
-                    d->state = ST_FAILED;
-                    snprintf(d->error, sizeof(d->error), "could not start");
-                }
-                g_dirty = 1;
-                break;
+                if (!best || d->order < best->order) best = d;
             }
+            if (!best) break;
+            best->state = ST_RUNNING;
+            best->stop = STOP_NONE;
+            best->error[0] = 0;
+            best->cert_error = best->page_error = 0;
+            best->speed = best->avg = 0;
+            best->active = 0;
+            static const char *const k_runner_names[DL_MAX_ACTIVE] = { "dlrun1", "dlrun2", "dlrun3" };
+            g_runners[slot].busy = 1;
+            g_runners[slot].dl = best;
+            if (thread_start(&g_runners[slot].th, runner_main, best, k_runner_names[slot])) {
+                g_runners[slot].joinable = 1;
+                active++;
+            } else {
+                g_runners[slot].busy = 0;
+                g_runners[slot].dl = NULL;
+                best->state = ST_FAILED;
+                snprintf(best->error, sizeof(best->error), "could not start");
+            }
+            g_dirty = 1;
         }
         if (g_look_joinable && !g_look_busy) {
             pthread_mutex_unlock(&g_lock);
@@ -1047,7 +1124,7 @@ static void *sched_main(void *arg)
             pthread_mutex_lock(&g_lock);
             g_look_joinable = 0;
         }
-        for (int i = 0; g_runner_busy && !g_look_joinable && i < MAX_DL; i++) {
+        for (int i = 0; active > 0 && !g_look_joinable && i < MAX_DL; i++) {
             dl_t *d = &g_dl[i];
             if (!d->used || d->state != ST_QUEUED || !d->open || d->looked) continue;
             d->looked = 1;
@@ -1080,14 +1157,19 @@ int dl_init(const char *state_dir)
 void dl_stop(void)
 {
     pthread_mutex_lock(&g_lock);
-    if (g_runner_dl) g_runner_dl->stop = STOP_SHUTDOWN;
+    for (int r = 0; r < DL_MAX_ACTIVE; r++)
+        if (g_runners[r].dl) g_runners[r].dl->stop = STOP_SHUTDOWN;
     pthread_mutex_unlock(&g_lock);
     if (!g_running) return;
     g_running = 0;
     pthread_join(g_sched, NULL);
-    if (g_runner_joinable) {
-        pthread_join(g_runner, NULL);
-        g_runner_joinable = 0;
+    for (int r = 0; r < DL_MAX_ACTIVE; r++) {
+        if (g_runners[r].joinable) {
+            pthread_join(g_runners[r].th, NULL);
+            g_runners[r].joinable = 0;
+            g_runners[r].busy = 0;
+            g_runners[r].dl = NULL;
+        }
     }
     if (g_look_joinable) {
         pthread_join(g_look, NULL);
@@ -1098,8 +1180,8 @@ void dl_stop(void)
     pthread_mutex_unlock(&g_lock);
 }
 
-int dl_add(const char *url, const char *dir, const char *name, int conns, int insecure, const http_opts_t *opts, char *err,
-           size_t errn)
+int dl_add_opts(const char *url, const char *dir, const char *name, int conns, int insecure, int auto_extract,
+                const http_opts_t *opts, char *err, size_t errn)
 {
     char resolved[FS_PATH_MAX], where[300];
     struct stat st;
@@ -1136,12 +1218,14 @@ int dl_add(const char *url, const char *dir, const char *name, int conns, int in
     memset(d, 0, sizeof(*d));
     d->used = 1;
     d->id = g_next_id++;
+    d->order = g_next_order++;
     snprintf(d->url, sizeof(d->url), "%s", url);
     snprintf(d->dir, sizeof(d->dir), "%s", resolved);
     if (name) snprintf(d->name, sizeof(d->name), "%s", name);
     if (opts) d->opts = *opts;
     d->conns = conns;
     d->insecure = insecure;
+    d->auto_extract = auto_extract ? 1 : 0;
     d->state = ST_QUEUED;
     d->open = 1;
     d->size = -1;
@@ -1153,6 +1237,12 @@ int dl_add(const char *url, const char *dir, const char *name, int conns, int in
     http_url_for_log(url, where, sizeof(where));
     log_line("dl %d: added %s to %s, %d connection(s)%s", id, where, resolved, conns, opts ? ", with headers" : "");
     return id;
+}
+
+int dl_add(const char *url, const char *dir, const char *name, int conns, int insecure, const http_opts_t *opts, char *err,
+           size_t errn)
+{
+    return dl_add_opts(url, dir, name, conns, insecure, 0, opts, err, errn);
 }
 
 int dl_pause(int id)
@@ -1243,6 +1333,11 @@ void dl_set_page_opener(int (*open)(int id))
     g_open_page = open;
 }
 
+void dl_set_done_hook(void (*hook)(const char *path, const char *dir))
+{
+    g_done_hook = hook;
+}
+
 int dl_get_url(int id, char *url, size_t n, int *insecure)
 {
     pthread_mutex_lock(&g_lock);
@@ -1295,18 +1390,54 @@ int dl_remove(int id)
     return 1;
 }
 
+int dl_move(int id, const char *dir)
+{
+    int ok = 0;
+    if (!dir) return 0;
+    pthread_mutex_lock(&g_lock);
+    int idx[MAX_DL], n = sorted_used_locked(idx);
+    int q[MAX_DL], nq = 0, pos = -1;
+    for (int i = 0; i < n; i++) {
+        if (g_dl[idx[i]].state != ST_QUEUED) continue;
+        if (g_dl[idx[i]].id == id) pos = nq;
+        q[nq++] = idx[i];
+    }
+    if (pos >= 0) {
+        if (!strcmp(dir, "top") && pos > 0) {
+            int orders[MAX_DL];
+            for (int i = 0; i <= pos; i++) orders[i] = g_dl[q[i]].order;
+            g_dl[q[pos]].order = orders[0];
+            for (int i = 0; i < pos; i++) g_dl[q[i]].order = orders[i + 1];
+            ok = g_dirty = 1;
+        } else if (!strcmp(dir, "up") && pos > 0) {
+            int tmp = g_dl[q[pos]].order;
+            g_dl[q[pos]].order = g_dl[q[pos - 1]].order;
+            g_dl[q[pos - 1]].order = tmp;
+            ok = g_dirty = 1;
+        } else if (!strcmp(dir, "down") && pos + 1 < nq) {
+            int tmp = g_dl[q[pos]].order;
+            g_dl[q[pos]].order = g_dl[q[pos + 1]].order;
+            g_dl[q[pos + 1]].order = tmp;
+            ok = g_dirty = 1;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
 void dl_state_json(jb_t *b)
 {
     char host[256];
+    int idx[MAX_DL];
     pthread_mutex_lock(&g_lock);
+    int n = sorted_used_locked(idx);
     jb_printf(b, "\"downloads\":[");
-    int first = 1;
-    for (int i = 0; i < MAX_DL; i++) {
-        dl_t *d = &g_dl[i];
-        if (!d->used) continue;
+    for (int i = 0; i < n; i++) {
+        dl_t *d = &g_dl[idx[i]];
+        int st = d->opening ? ST_RUNNING : d->state;
         host_of(d->url, host, sizeof(host));
         long long eta = d->speed > 1 && d->size > 0 ? (long long)((double)(d->size - d->done) / d->speed) : -1;
-        jb_printf(b, "%s{\"id\":%d,\"name\":", first ? "" : ",", d->id);
+        jb_printf(b, "%s{\"id\":%d,\"name\":", i ? "," : "", d->id);
         jb_str(b, d->name);
         jb_printf(b, ",\"host\":");
         jb_str(b, host);
@@ -1315,12 +1446,11 @@ void dl_state_json(jb_t *b)
         jb_printf(b,
                   ",\"state\":\"%s\",\"size\":%lld,\"done\":%lld,\"speed\":%.0f,\"avg\":%.0f,\"eta\":%lld,\"conns\":%d,"
                   "\"active\":%d,\"accepted\":%d,\"refused\":%d,\"ranges\":%s,\"insecure\":%s,\"cert_error\":%s,\"page_error\":%s,\"error\":",
-                  k_state[d->state], d->size, d->done, d->state == ST_RUNNING ? d->speed : 0.0, d->avg, eta, d->conns,
-                  d->state == ST_RUNNING ? d->active : 0, d->accepted, d->refused, d->ranges ? "true" : "false",
-                  d->insecure ? "true" : "false", d->cert_error ? "true" : "false", d->state == ST_FAILED && d->page_error ? "true" : "false");
-        jb_str(b, d->state == ST_FAILED ? d->error : "");
+                  k_state[st], d->size, d->done, st == ST_RUNNING ? d->speed : 0.0, d->avg, eta, d->conns,
+                  st == ST_RUNNING ? d->active : 0, d->accepted, d->refused, d->ranges ? "true" : "false",
+                  d->insecure ? "true" : "false", d->cert_error ? "true" : "false", st == ST_FAILED && d->page_error ? "true" : "false");
+        jb_str(b, st == ST_FAILED ? d->error : "");
         jb_printf(b, "}");
-        first = 0;
     }
     jb_printf(b, "]");
     pthread_mutex_unlock(&g_lock);

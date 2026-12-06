@@ -19,6 +19,10 @@ void dl_stop(void);
 int dl_add(const char *url, const char *dir, const char *name, int conns, int insecure, const http_opts_t *opts, char *err,
            size_t errn);
 
+/* Same as dl_add, optionally asking the done hook to extract the archive when complete. */
+int dl_add_opts(const char *url, const char *dir, const char *name, int conns, int insecure, int auto_extract,
+                const http_opts_t *opts, char *err, size_t errn);
+
 /* Pauses a running or queued download. Returns 1 on success. */
 int dl_pause(int id);
 
@@ -36,11 +40,17 @@ int dl_set_url(int id, const char *url, const http_opts_t *opts, int open, char 
  * only announced when open returns 0. */
 void dl_set_page_opener(int (*open)(int id));
 
+/* Called after a download with auto_extract finishes cleanly. */
+void dl_set_done_hook(void (*hook)(const char *path, const char *dir));
+
 /* The link of a paused or failed download, and whether it takes any certificate. Returns 1 if there is one. */
 int dl_get_url(int id, char *url, size_t n, int *insecure);
 
 /* Cancels a download and deletes its temporary files; a finished one only leaves the list. */
 int dl_remove(int id);
+
+/* Reorders a queued download ("top", "up", or "down"). Returns 1 on success. */
+int dl_move(int id, const char *dir);
 
 /* "downloads":[...] for /api/state. */
 void dl_state_json(jb_t *b);

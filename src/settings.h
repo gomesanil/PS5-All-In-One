@@ -16,6 +16,12 @@ long long settings_limit(void);
 /* Changes and saves it. */
 void settings_set_limit(long long bytes);
 
+/* Maximum concurrent downloads (1 to 3). */
+int settings_concurrent(void);
+
+/* Changes and saves maximum concurrent downloads. */
+void settings_set_concurrent(int n);
+
 /* Adds a folder to the favourites, or takes it out. Returns 0 with err set. */
 int settings_favorite(const char *path, int on, char *err, size_t errn);
 

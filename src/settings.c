@@ -16,12 +16,13 @@ static char g_file[FS_PATH_MAX];
 static char g_fav[FAV_MAX][FS_PATH_MAX];
 static int g_nfav;
 static long long g_limit;
+static int g_concurrent = 1;
 static char g_key[SETTINGS_KEY_MAX];  /* the TorBox key: saved, never sent to the page */
 
 /* secret: the file, with the key; otherwise /api/state, which only says whether there is one */
 static void body_locked(jb_t *b, int secret)
 {
-    jb_printf(b, "{\"limit\":%lld,\"favorites\":[", g_limit);
+    jb_printf(b, "{\"limit\":%lld,\"concurrent\":%d,\"favorites\":[", g_limit, g_concurrent);
     for (int i = 0; i < g_nfav; i++) {
         if (i) jb_printf(b, ",");
         jb_str(b, g_fav[i]);
@@ -64,6 +65,7 @@ void settings_init(const char *state_dir)
     snprintf(g_file, sizeof(g_file), "%s/settings.json", state_dir);
     g_nfav = 0;
     g_limit = 0;
+    g_concurrent = 1;
     g_key[0] = 0;
     FILE *f = fopen(g_file, "rb");
     if (f) {
@@ -72,6 +74,8 @@ void settings_init(const char *state_dir)
         fclose(f);
         g_limit = json_num(buf, "limit", 0);
         if (g_limit < 0) g_limit = 0;
+        int conc = (int)json_num(buf, "concurrent", 1);
+        g_concurrent = conc < 1 ? 1 : conc > 3 ? 3 : conc;
         json_str(buf, "torbox_key", g_key, sizeof(g_key));
         for (p = json_get(buf, "favorites"); p && g_nfav < FAV_MAX && (p = json_next(p, &item)) != NULL;)
             if (json_str_at(item, g_fav[g_nfav], FS_PATH_MAX)) g_nfav++;
@@ -92,6 +96,21 @@ void settings_set_limit(long long bytes)
     save_locked();
     pthread_mutex_unlock(&g_lock);
     log_line("settings: limit %lld bytes/s", g_limit);
+}
+
+int settings_concurrent(void)
+{
+    return __atomic_load_n(&g_concurrent, __ATOMIC_RELAXED);
+}
+
+void settings_set_concurrent(int n)
+{
+    int clamped = n < 1 ? 1 : n > 3 ? 3 : n;
+    pthread_mutex_lock(&g_lock);
+    __atomic_store_n(&g_concurrent, clamped, __ATOMIC_RELAXED);
+    save_locked();
+    pthread_mutex_unlock(&g_lock);
+    log_line("settings: max concurrent downloads %d", clamped);
 }
 
 int settings_favorite(const char *path, int on, char *err, size_t errn)
