@@ -51,4 +51,7 @@ int dl_is_active(void);
 /* 1 when a queued or running download writes inside path (or at it). */
 int dl_busy_path(const char *path);
 
+/* 1 when a download other than except has a file with this name and size. */
+int dl_has_file(const char *name, long long size, int except);
+
 #endif /* DL_H */

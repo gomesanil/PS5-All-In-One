@@ -32,4 +32,10 @@ void catch_links(const unsigned char *bytes, size_t len, void (*each)(void *ctx,
  * own site, 0 not at all. */
 int catch_score(const char *page, const char *link);
 
+/* Notes that link was the file found on page. */
+void catch_taken(const char *page, const char *link);
+
+/* 1 when link, already in the browser before page opened, was found on that same page before. */
+int catch_old_kept(const char *page, const char *link);
+
 #endif /* CATCH_H */

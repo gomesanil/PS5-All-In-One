@@ -86,11 +86,38 @@ static void test_catch_score_tells_files_from_the_rest(void)
           "com.br is not a site");
 }
 
+static void test_catch_old_kept_file_of_another_page_is_left_out(void)
+{
+    /* arrange */
+    const char *a = "https://vikingfile.com/f/AAA", *b = "https://vikingfile.com/f/BBB";
+    const char *file_a = "https://cdn1.vikingfile.com/x/game-a.rar?t=1";
+    catch_taken(a, file_a);
+    /* act */
+    int other = catch_old_kept(b, file_a);
+    /* assert */
+    check(!other, "the file of page A, still in the browser, is not taken for page B");
+}
+
+static void test_catch_old_kept_same_page_again_finds_its_file(void)
+{
+    /* arrange */
+    const char *a = "https://vikingfile.com/f/CCC", *file_a = "https://cdn1.vikingfile.com/x/game-c.rar?t=1";
+    catch_taken(a, file_a);
+    /* act */
+    int same = catch_old_kept(a, file_a), with_hash = catch_old_kept("https://vikingfile.com/f/CCC#top", file_a);
+    int never = catch_old_kept(a, "https://cdn1.vikingfile.com/x/other.rar");
+    /* assert */
+    check(same && with_hash, "the same page opened again finds its file again");
+    check(!never, "a link never found before is not kept");
+}
+
 int main(void)
 {
     test_catch_links_every_form_is_found_whole();
     test_catch_links_long_and_odd_bytes_are_left_out();
     test_catch_score_tells_files_from_the_rest();
+    test_catch_old_kept_file_of_another_page_is_left_out();
+    test_catch_old_kept_same_page_again_finds_its_file();
     printf("test_catch: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures != 0;
 }

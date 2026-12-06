@@ -688,6 +688,8 @@ const I18N = {
     catch_failed_nothing: "No file link appeared in 2 minutes. Try again and press the site's download button on the TV.",
     catch_failed_download: "A link appeared, but the site did not give the file to the PS5 Download Manager. Use \"New link\".",
     catch_stop: "Stop", catch_take: "Download this one",
+    catch_choose_earlier: "This file has the name and size of one you downloaded before. It may be from the last page you opened. Is it the one you want?",
+    catch_earlier: "downloaded before",
     lang_name: "English",
   },
   pt: {
@@ -762,6 +764,8 @@ const I18N = {
     catch_failed_nothing: "Nenhum link de arquivo apareceu em 2 minutos. Tente de novo e aperte o botão de baixar do site na TV.",
     catch_failed_download: "Um link apareceu, mas o site não entregou o arquivo ao PS5 Download Manager. Use \"Novo link\".",
     catch_stop: "Parar", catch_take: "Baixar este",
+    catch_choose_earlier: "Este arquivo tem o nome e o tamanho de um que você já baixou. Ele pode ser da última página que você abriu. É este que você quer?",
+    catch_earlier: "já baixado",
     lang_name: "Português",
   },
 };
@@ -1504,13 +1508,14 @@ function renderCatch() {
   box.hidden = !c;
   box.innerHTML = "";
   if (!c) return;
-  const key = "catch_" + c.state + (c.state === "failed" ? "_" + c.error : "");
+  const earlierOnly = c.state === "choose" && c.files.length === 1 && c.files[0].earlier;
+  const key = earlierOnly ? "catch_choose_earlier" : "catch_" + c.state + (c.state === "failed" ? "_" + c.error : "");
   box.appendChild(el("p", c.state === "failed" ? "err" : "", t(key, { host: c.host, left: fmtTime(c.left) }))).style.margin = "0";
   if (c.state === "choose") {
     const ul = el("ul", "pkgs");
     c.files.forEach(function (f, i) {
       const li = el("li");
-      li.appendChild(el("span", "", f.name + " · " + (f.size > 0 ? fmtBytes(f.size) + " · " : "") + f.host));
+      li.appendChild(el("span", "", f.name + " · " + (f.size > 0 ? fmtBytes(f.size) + " · " : "") + f.host + (f.earlier ? " · " + t("catch_earlier") : "")));
       li.appendChild(actionBtn(t("catch_take"), function () { act(function () { return api("POST", "/api/catch/pick", { file: i }); }); }, "primary"));
       ul.appendChild(li);
     });

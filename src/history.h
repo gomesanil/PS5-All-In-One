@@ -18,4 +18,7 @@ int history_remove(int id);
 /* {"history":[{id,name,path,size,time,state}]}, newest first. state: done, missing, deleted, cancelled. */
 void history_json(jb_t *b);
 
+/* 1 when a download with this name and size is in the history. */
+int history_has_file(const char *name, long long size);
+
 #endif /* HISTORY_H */

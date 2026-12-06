@@ -159,6 +159,16 @@ int history_remove(int id)
     return found;
 }
 
+int history_has_file(const char *name, long long size)
+{
+    int found = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < g_n && !found; i++)
+        found = g_hist[i].size == size && !strcmp(g_hist[i].name, name);
+    pthread_mutex_unlock(&g_lock);
+    return found;
+}
+
 void history_json(jb_t *b)
 {
     pthread_mutex_lock(&g_lock);

@@ -1290,6 +1290,16 @@ void dl_state_json(jb_t *b)
     pthread_mutex_unlock(&g_lock);
 }
 
+int dl_has_file(const char *name, long long size, int except)
+{
+    int found = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < MAX_DL && !found; i++)
+        found = g_dl[i].used && g_dl[i].id != except && g_dl[i].size == size && !strcmp(g_dl[i].name, name);
+    pthread_mutex_unlock(&g_lock);
+    return found;
+}
+
 int dl_busy_path(const char *path)
 {
     char part[FS_PATH_MAX + 300];

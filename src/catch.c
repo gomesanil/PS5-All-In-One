@@ -1,5 +1,6 @@
 #include "catch.h"
 #include "dl.h"
+#include "history.h"
 #include "http.h"
 #include "log.h"
 #include "ui_text.h"
@@ -51,6 +52,7 @@ static const char *const k_state[] = { "idle", "opening", "watching", "choose", 
 typedef struct {
     char url[HTTP_URL_MAX], name[256], host[128];
     long long size;
+    int earlier;                 /* the same name and size as a download from before */
 } file_t;
 
 typedef struct {
@@ -81,7 +83,9 @@ static struct {
 static int g_nwait;
 static uint64_t g_old[MAX_OLD];   /* links that were in the browser before the page opened */
 static int g_nold, g_reading_old;
-static uint64_t g_taken[MAX_TAKEN];  /* files found before, kept while the payload runs */
+static struct {
+    uint64_t link, page;
+} g_taken[MAX_TAKEN];             /* files found before and the page each came from, while the payload runs */
 static int g_ntaken;
 
 /* ---------- links in bytes ---------- */
@@ -234,6 +238,30 @@ static uint64_t hash_of(const char *s)
     return h;
 }
 
+/* A page without what follows its # */
+static uint64_t page_hash(const char *page)
+{
+    static char p[HTTP_URL_MAX];
+    snprintf(p, sizeof(p), "%.*s", (int)strcspn(page, "#"), page);
+    return hash_of(p);
+}
+
+void catch_taken(const char *page, const char *link)
+{
+    int i = g_ntaken++ % MAX_TAKEN;
+    g_taken[i].link = hash_of(link);
+    g_taken[i].page = page_hash(page);
+}
+
+/* The file of another page stays in the browser, and was taken for that page's file (PS5, 5 Dec) */
+int catch_old_kept(const char *page, const char *link)
+{
+    uint64_t h = hash_of(link), p = page_hash(page);
+    for (int i = 0; i < MAX_TAKEN && i < g_ntaken; i++)
+        if (g_taken[i].link == h && g_taken[i].page == p) return 1;
+    return 0;
+}
+
 static void note_link(void *ctx, const char *link)
 {
     const char *page = ctx;
@@ -244,8 +272,7 @@ static void note_link(void *ctx, const char *link)
         if (g_old[i] == h) return;
     if (g_reading_old) {
         /* A file found here before is still in the browser when the same page is opened again */
-        for (int i = 0; i < MAX_TAKEN && i < g_ntaken; i++)
-            if (g_taken[i] == h) return;
+        if (catch_old_kept(page, link)) return;
         if (g_nold < MAX_OLD) g_old[g_nold++] = h;
         return;
     }
@@ -318,7 +345,9 @@ static int try_links(const char *page, int insecure)
             s->again = ++s->tries < 3 ? now_ms() + RETRY_MS : -1;
             if (!is_file(g_wait[i].url, score, page, insecure, &f)) continue;
             s->again = -1;
-            g_taken[g_ntaken++ % MAX_TAKEN] = h;
+            catch_taken(page, g_wait[i].url);
+            f.earlier = f.name[0] && f.size > 0 && (history_has_file(f.name, f.size) || dl_has_file(f.name, f.size, g_c.download));
+            if (f.earlier) log_line("catch: %s has the name and size of a download from before", f.host);
             pthread_mutex_lock(&g_lock);
             int known = g_c.nfile == MAX_FILES;
             for (int k = 0; k < g_c.nfile; k++)
@@ -575,11 +604,12 @@ static void *watch(void *arg)
     int files = g_c.nfile;
     if (files == 1) only = g_c.file[0];
     pthread_mutex_unlock(&g_lock);
-    int ok = !g_cancel && files == 1 && take_file(&only, err, sizeof(err));
+    /* A file like one from before is asked about, not taken: it may be the last page's (5 Dec) */
+    int ok = !g_cancel && files == 1 && !only.earlier && take_file(&only, err, sizeof(err));
     pthread_mutex_lock(&g_lock);
     if (g_cancel) end_locked(C_CANCELLED, "");
     else if (ok) end_locked(C_ADDED, "");
-    else if (files > 1) end_locked(C_CHOOSE, "");
+    else if (files > 1 || (files == 1 && only.earlier)) end_locked(C_CHOOSE, "");
     else end_locked(C_FAILED, files ? "download" : n == 0 ? "closed" : "nothing");
     came = g_c.state == C_ADDED || g_c.state == C_CHOOSE;
     pthread_mutex_unlock(&g_lock);
@@ -694,7 +724,7 @@ void catch_json(jb_t *b)
             jb_str(b, g_c.file[i].name);
             jb_printf(b, ",\"host\":");
             jb_str(b, g_c.file[i].host);
-            jb_printf(b, "}");
+            jb_printf(b, ",\"earlier\":%s}", g_c.file[i].earlier ? "true" : "false");
         }
         jb_printf(b, "]}");
     }
