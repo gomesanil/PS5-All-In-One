@@ -117,6 +117,27 @@ static void test_tb_magnet_checks_and_names(void)
     check(!tb_magnet_name("magnet:?xt=urn:btih:0123456789abcdef", name, sizeof(name)), "no dn, no name");
 }
 
+static void test_tb_parse_created_web_download_gives_its_id(void)
+{
+    /* arrange */
+    const char *added = "{\"success\":true,\"error\":null,\"detail\":\"download started.\","
+                        "\"data\":{\"hash\":\"w1\",\"webdownload_id\":77,\"auth_id\":\"x\",\"jdownloader_id\":null,\"link_list\":[\"a\"]}}";
+    char hash[64], err[192];
+    int id = -1;
+    /* act */
+    int ok = tb_parse_created(added, 200, &id, hash, sizeof(hash), err, sizeof(err));
+    /* assert */
+    check(ok && id == 77 && !strcmp(hash, "w1"), "a web download gives its webdownload_id");
+}
+
+static void test_tb_web_link_ok_takes_only_whole_web_links(void)
+{
+    check(tb_web_link_ok("https://mega.nz/file/abc#key") && tb_web_link_ok("http://example.com/a.zip"), "http and https links");
+    check(!tb_web_link_ok("magnet:?xt=urn:btih:0123456789abcdef") && !tb_web_link_ok("ftp://example.com/a") &&
+          !tb_web_link_ok("https://example.com/a b"),
+          "a magnet link, another scheme, or a space is no web link");
+}
+
 int main(void)
 {
     test_tb_parse_created_cached_and_queued_give_id_or_hash();
@@ -125,6 +146,8 @@ int main(void)
     test_tb_parse_torrent_downloading_has_progress_and_no_files();
     test_tb_parse_link_takes_only_a_web_link();
     test_tb_magnet_checks_and_names();
+    test_tb_parse_created_web_download_gives_its_id();
+    test_tb_web_link_ok_takes_only_whole_web_links();
     printf("test_torbox: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures != 0;
 }

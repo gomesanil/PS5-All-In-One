@@ -14,10 +14,10 @@ typedef struct {
     char name[256];
 } tb_file_t;
 
-/* A torrent as TorBox describes it */
+/* A torrent or a web download as TorBox describes it */
 typedef struct {
     int id;
-    char hash[64], name[256], state[48];
+    char hash[64], name[256], state[48], error[160];
     double progress;              /* 0 to 1 */
     long long size, speed;
     int finished, present;        /* downloaded, and its files are there to download */
@@ -31,9 +31,9 @@ int tb_init(const char *state_dir);
 /* Stops following and saves the list. */
 void tb_stop(void);
 
-/* Sends a magnet link to TorBox; its files go to dir with conns connections each (0 for TorBox's 4) when they are
- * ready. Returns its id, or 0 with err set. */
-int tb_add(const char *magnet, const char *dir, int conns, char *err, size_t errn);
+/* Sends a magnet link, or a site's link, to TorBox; its files go to dir with conns connections each (0 for
+ * TorBox's 4) when they are ready. Returns its id, or 0 with err set. */
+int tb_add(const char *link, const char *dir, int conns, char *err, size_t errn);
 
 /* Asks TorBox whether key works. Returns 0 with err set. */
 int tb_check_key(const char *key, char *err, size_t errn);
@@ -57,16 +57,19 @@ int tb_file_link(const char *url, char *out, size_t n, char *err, size_t errn);
 /* 1 when magnet is a magnet link TorBox can take. */
 int tb_magnet_ok(const char *magnet);
 
+/* 1 when link is an http(s) link TorBox can be given. */
+int tb_web_link_ok(const char *link);
+
 /* The name a magnet link carries (its dn), decoded. Returns 1 if there is one. */
 int tb_magnet_name(const char *magnet, char *out, size_t n);
 
 /* Reads TorBox's answer: 1 with *data at its "data" when it says success, 0 with err set. */
 int tb_parse_answer(const char *json, int status, const char **data, char *err, size_t errn);
 
-/* Reads the answer to a new torrent: its id, or 0 when TorBox queued it, and its hash. 0 with err set. */
+/* Reads the answer to a new torrent or web download: its id, or 0 when TorBox queued it, and its hash. 0 with err set. */
 int tb_parse_created(const char *json, int status, int *torrent_id, char *hash, size_t hn, char *err, size_t errn);
 
-/* Reads one torrent object of TorBox's list. Returns 0 when obj is not one. */
+/* Reads one object of TorBox's list of torrents or of web downloads. Returns 0 when obj is not one. */
 int tb_parse_torrent(const char *obj, tb_torrent_t *t);
 
 /* Reads the answer to a file link. 0 with err set. */

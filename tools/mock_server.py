@@ -295,7 +295,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/torbox":
                 if not SETTINGS["torbox"]:
                     return self.send(400, {"ok": False, "error": "a magnet link needs a TorBox key: save yours in the TorBox box"})
-                name = parse_qs(urlparse(b.get("magnet", "")).query).get("dn", [""])[0]
+                link = b.get("link") or b.get("magnet", "")
+                name = parse_qs(urlparse(link).query).get("dn", [""])[0] or link.rsplit("/", 1)[-1]
                 TORBOX.append({"id": NEXT_ID, "name": name, "state": "adding", "progress": 0, "size": 0, "speed": 0, "error": "", "files": []})
                 NEXT_ID += 1
                 return self.send(200, {"ok": True})

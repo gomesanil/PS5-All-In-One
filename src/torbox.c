@@ -15,8 +15,8 @@
 #include <strings.h>
 #include <sys/stat.h>
 
-/* TorBox downloads the torrent on its servers; the files then come from TorBox over HTTPS, with the
- * usual engine. Only api.torbox.app and the file links it gives are asked, with the user's key. */
+/* TorBox downloads the torrent, or the file of a site's link, on its servers; the files then come from
+ * TorBox over HTTPS, with the usual engine. Only api.torbox.app and the file links it gives are asked, with the user's key. */
 
 #define TB_API      "https://api.torbox.app/v1/api"
 /* TorBox asks download managers for "4 or less" connections; the user picks (maintainer, 5 Dec) */
@@ -35,7 +35,8 @@ static const char *const k_state[] = { "adding", "waiting", "choose", "failed" }
 
 typedef struct {
     int used, id, state, torrent_id, tries, conns;
-    char hash[64], name[256], dir[FS_PATH_MAX], magnet[MAGNET_MAX], error[192];
+    int web;                     /* a site's link (TorBox's web downloads), not a magnet link */
+    char hash[64], name[256], dir[FS_PATH_MAX], link[MAGNET_MAX], error[192];
     double progress;
     long long size, speed, next;
     tb_file_t file[TB_MAX_FILES];
@@ -84,6 +85,7 @@ int tb_parse_created(const char *json, int status, int *torrent_id, char *hash, 
     if (!tb_parse_answer(json, status, &data, err, errn)) return 0;
     if (data && *data == '{') {
         *torrent_id = (int)json_num(data, "torrent_id", 0);
+        if (*torrent_id <= 0) *torrent_id = (int)json_num(data, "webdownload_id", 0);
         json_str(data, "hash", hash, hn);
     }
     if (*torrent_id <= 0 && !hash[0]) {
@@ -108,6 +110,7 @@ int tb_parse_torrent(const char *obj, tb_torrent_t *t)
     json_str(obj, "hash", t->hash, sizeof(t->hash));
     json_str(obj, "name", t->name, sizeof(t->name));
     json_str(obj, "download_state", t->state, sizeof(t->state));
+    json_str(obj, "error", t->error, sizeof(t->error));
     t->progress = number_of(obj, "progress");
     t->size = json_num(obj, "size", 0);
     t->speed = json_num(obj, "download_speed", 0);
@@ -181,6 +184,23 @@ int tb_magnet_name(const char *m, char *out, size_t n)
     return o > 0;
 }
 
+int tb_web_link_ok(const char *link)
+{
+    size_t len = strlen(link);
+    if (len < 10 || len >= MAGNET_MAX || (strncasecmp(link, "https://", 8) && strncasecmp(link, "http://", 7))) return 0;
+    for (size_t i = 0; i < len; i++)
+        if ((unsigned char)link[i] <= ' ' || link[i] == 127) return 0;
+    return 1;
+}
+
+/* The host of a link, for its name until TorBox gives one */
+static void host_of(const char *link, char *out, size_t n)
+{
+    const char *h = strstr(link, "://");
+    h = h ? h + 3 : link;
+    snprintf(out, n, "%.*s", (int)strcspn(h, "/?#:"), h);
+}
+
 /* ---------- talking to TorBox ---------- */
 
 static const char *api_base(void)
@@ -245,10 +265,11 @@ int tb_check_key(const char *key, char *err, size_t errn)
 
 int tb_file_link(const char *url, char *out, size_t n, char *err, size_t errn)
 {
-    char prefix[256], key[SETTINGS_KEY_MAX], path[HTTP_URL_MAX];
+    char prefix[256], web[256], key[SETTINGS_KEY_MAX], path[HTTP_URL_MAX];
     int status = 0;
     snprintf(prefix, sizeof(prefix), "%s/torrents/requestdl?", api_base());
-    if (strncmp(url, prefix, strlen(prefix))) return 0;
+    snprintf(web, sizeof(web), "%s/webdl/requestdl?", api_base());
+    if (strncmp(url, prefix, strlen(prefix)) && strncmp(url, web, strlen(web))) return 0;
     if (!settings_torbox_key(key, sizeof(key))) {
         snprintf(err, errn, "there is no TorBox key: save it again on the page");
         return -1;
@@ -294,8 +315,8 @@ static void save_locked(void)
         jb_str(&b, j->name);
         jb_printf(&b, ",\"dir\":");
         jb_str(&b, j->dir);
-        jb_printf(&b, ",\"magnet\":");
-        jb_str(&b, j->state == J_ADDING ? j->magnet : "");
+        jb_printf(&b, ",\"web\":%d,\"link\":", j->web);
+        jb_str(&b, j->state == J_ADDING ? j->link : "");
         jb_printf(&b, ",\"error\":");
         jb_str(&b, j->error);
         jb_printf(&b, "}");
@@ -328,13 +349,14 @@ static void load(void)
             json_str(item, "hash", j->hash, sizeof(j->hash));
             json_str(item, "name", j->name, sizeof(j->name));
             json_str(item, "dir", j->dir, sizeof(j->dir));
-            json_str(item, "magnet", j->magnet, sizeof(j->magnet));
+            if (!json_str(item, "link", j->link, sizeof(j->link))) json_str(item, "magnet", j->link, sizeof(j->link));
+            j->web = json_bool(item, "web", 0);
             json_str(item, "error", j->error, sizeof(j->error));
             json_str(item, "state", st, sizeof(st));
             j->state = J_FAILED;
             for (int k = 0; k < 4; k++)
                 if (!strcmp(st, k_state[k])) j->state = k;
-            if (j->id <= 0 || !j->dir[0] || (j->state == J_ADDING && !j->magnet[0])) continue;
+            if (j->id <= 0 || !j->dir[0] || (j->state == J_ADDING && !j->link[0])) continue;
             j->used = 1;
             if (j->id >= g_next_id) g_next_id = j->id + 1;
             n++;
@@ -342,20 +364,20 @@ static void load(void)
     }
     free(s);
     if (f) fclose(f);
-    log_line("torbox: %d magnet link(s) in the list", n);
+    log_line("torbox: %d link(s) in the list", n);
 }
 
 static void fail_locked(job_t *j, const char *msg)
 {
     j->state = J_FAILED;
     snprintf(j->error, sizeof(j->error), "%s", msg);
-    j->magnet[0] = 0;
+    j->link[0] = 0;
     log_line("torbox %d: failed: %s", j->id, msg);
     save_locked();
 }
 
 /* Each file a download of its own. Returns how many were added; err says why one was not. */
-static int add_files(int id, const char *dir, int conns, int torrent_id, const tb_file_t *files, const int *ids, int n, char *err,
+static int add_files(int id, int web, const char *dir, int conns, int torrent_id, const tb_file_t *files, const int *ids, int n, char *err,
                      size_t errn)
 {
     char url[512], name[256];
@@ -365,7 +387,8 @@ static int add_files(int id, const char *dir, int conns, int torrent_id, const t
         for (int k = 0; k < TB_MAX_FILES && !f; k++)
             if (files[k].name[0] && files[k].id == ids[i]) f = &files[k];
         if (!f) continue;
-        snprintf(url, sizeof(url), "%s/torrents/requestdl?torrent_id=%d&file_id=%d", api_base(), torrent_id, f->id);
+        if (web) snprintf(url, sizeof(url), "%s/webdl/requestdl?web_id=%d&file_id=%d", api_base(), torrent_id, f->id);
+        else snprintf(url, sizeof(url), "%s/torrents/requestdl?torrent_id=%d&file_id=%d", api_base(), torrent_id, f->id);
         fs_clean_name(f->name, name, sizeof(name));
         if (dl_add(url, dir, name, conns > 0 ? conns : TB_CONNS, 1, NULL, err, errn)) added++;
     }
@@ -382,12 +405,13 @@ static void step_add(int id, const char *key)
     int status = 0, torrent_id = 0;
     pthread_mutex_lock(&g_lock);
     job_t *j = find(id);
-    int len = j ? snprintf(body, sizeof(body), "--" BOUNDARY "\r\nContent-Disposition: form-data; name=\"magnet\"\r\n\r\n%s\r\n--" BOUNDARY "--\r\n",
-                           j->magnet)
+    int web = j && j->web;
+    int len = j ? snprintf(body, sizeof(body), "--" BOUNDARY "\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n--" BOUNDARY "--\r\n",
+                           web ? "link" : "magnet", j->link)
                 : 0;
     pthread_mutex_unlock(&g_lock);
     if (!j) return;
-    int answered = call("POST", "/torrents/createtorrent", key, "multipart/form-data; boundary=" BOUNDARY, body, (size_t)len, ans,
+    int answered = call("POST", web ? "/webdl/createwebdownload" : "/torrents/createtorrent", key, "multipart/form-data; boundary=" BOUNDARY, body, (size_t)len, ans,
                         sizeof(ans), &status, err, sizeof(err));
     int ok = answered && tb_parse_created(ans, status, &torrent_id, hash, sizeof(hash), err, sizeof(err));
     memset(body, 0, sizeof(body));
@@ -397,10 +421,10 @@ static void step_add(int id, const char *key)
         j->state = J_WAITING;
         j->torrent_id = torrent_id;
         snprintf(j->hash, sizeof(j->hash), "%s", hash);
-        j->magnet[0] = 0;
+        j->link[0] = 0;
         j->error[0] = 0;
         j->next = now_ms();
-        log_line("torbox %d: TorBox took it (torrent %d%s)", id, torrent_id, torrent_id ? "" : ", queued");
+        log_line("torbox %d: TorBox took it (%s %d%s)", id, web ? "web download" : "torrent", torrent_id, torrent_id ? "" : ", queued");
         save_locked();
     } else if (j && !answered && ++j->tries < MAX_TRIES) {
         j->next = now_ms() + RETRY_MS;
@@ -430,20 +454,24 @@ static void step_follow(int id, const char *key)
     static int ids[TB_MAX_FILES];
     char err[192] = "", dir[FS_PATH_MAX];
     const char *data = NULL, *obj;
-    int status = 0, torrent_id, conns = 0;
+    int status = 0, torrent_id, conns = 0, web;
     pthread_mutex_lock(&g_lock);
     job_t *j = find(id);
     torrent_id = j ? j->torrent_id : 0;
+    web = j && j->web;
     snprintf(hash, sizeof(hash), "%s", j ? j->hash : "");
     pthread_mutex_unlock(&g_lock);
     if (!j) return;
-    if (torrent_id > 0) snprintf(path, sizeof(path), "/torrents/mylist?id=%d&bypass_cache=true", torrent_id);
-    else snprintf(path, sizeof(path), "/torrents/mylist?bypass_cache=true&files=false");
+    const char *list = web ? "/webdl/mylist" : "/torrents/mylist";
+    if (torrent_id > 0) snprintf(path, sizeof(path), "%s?id=%d&bypass_cache=true", list, torrent_id);
+    else snprintf(path, sizeof(path), "%s?bypass_cache=true&files=false", list);
     int answered = call("GET", path, key, NULL, NULL, 0, ans, sizeof(ans), &status, err, sizeof(err));
     int ok = answered && tb_parse_answer(ans, status, &data, err, sizeof(err));
     obj = !ok ? NULL : torrent_id > 0 ? data : by_hash(ans, hash);
     int got = obj && tb_parse_torrent(obj, &t);
     int ready = got && t.finished && t.present && t.nfile > 0;
+    /* A site TorBox could not get the file from */
+    int broken = got && !t.finished && (!strncasecmp(t.state, "failed", 6) || !strncasecmp(t.state, "error", 5));
 
     pthread_mutex_lock(&g_lock);
     j = find(id);
@@ -453,7 +481,10 @@ static void step_follow(int id, const char *key)
     }
     j->next = now_ms() + (answered ? POLL_MS : RETRY_MS);
     if (ok && torrent_id > 0 && !got) {
-        fail_locked(j, "TorBox did not describe the torrent");
+        fail_locked(j, "TorBox did not describe the download");
+    } else if (broken) {
+        snprintf(err, sizeof(err), "TorBox could not download it%s%s", t.error[0] ? ": " : "", t.error);
+        fail_locked(j, err);
     } else if (!ok && status == 404) {
         fail_locked(j, "the torrent is no longer in the TorBox account");
     } else if (!ok && answered && status != 429 && status < 500) {
@@ -487,7 +518,7 @@ static void step_follow(int id, const char *key)
 
     /* One file: no question */
     if (!one) return;
-    int added = add_files(id, dir, conns, torrent_id, files, ids, 1, err, sizeof(err));
+    int added = add_files(id, web, dir, conns, torrent_id, files, ids, 1, err, sizeof(err));
     pthread_mutex_lock(&g_lock);
     j = find(id);
     if (j && added) {
@@ -515,7 +546,7 @@ static void *worker(void *arg)
             }
         }
         if (id && !settings_torbox_key(key, sizeof(key))) {
-            fail_locked(find(id), "there is no TorBox key: save it on the page and send the magnet link again");
+            fail_locked(find(id), "there is no TorBox key: save it on the page and send the link again");
             id = 0;
         }
         pthread_mutex_unlock(&g_lock);
@@ -557,17 +588,22 @@ void tb_stop(void)
     pthread_mutex_unlock(&g_lock);
 }
 
-int tb_add(const char *magnet, const char *dir, int conns, char *err, size_t errn)
+int tb_add(const char *link, const char *dir, int conns, char *err, size_t errn)
 {
     char resolved[FS_PATH_MAX], key[SETTINGS_KEY_MAX];
     struct stat st;
     if (!settings_torbox_key(key, sizeof(key))) {
-        snprintf(err, errn, "a magnet link needs a TorBox key: save yours in the TorBox box");
+        snprintf(err, errn, "TorBox needs your key: save it in the TorBox box");
         return 0;
     }
     memset(key, 0, sizeof(key));
-    if (!magnet || !tb_magnet_ok(magnet)) {
+    int web = link && !strncasecmp(link, "magnet:", 7) ? 0 : 1;
+    if (!link || (!web && !tb_magnet_ok(link))) {
         snprintf(err, errn, "this magnet link is not complete");
+        return 0;
+    }
+    if (web && !tb_web_link_ok(link)) {
+        snprintf(err, errn, "the link must start with http:// or https://");
         return 0;
     }
     if (!fs_resolve(dir, resolved, sizeof(resolved)) || stat(resolved, &st) != 0 || !S_ISDIR(st.st_mode)) {
@@ -580,7 +616,7 @@ int tb_add(const char *magnet, const char *dir, int conns, char *err, size_t err
         if (!g_job[i].used) j = &g_job[i];
     if (!j) {
         pthread_mutex_unlock(&g_lock);
-        snprintf(err, errn, "there are already %d magnet links in the list", MAX_JOBS);
+        snprintf(err, errn, "there are already %d links waiting for TorBox", MAX_JOBS);
         return 0;
     }
     memset(j, 0, sizeof(*j));
@@ -588,13 +624,18 @@ int tb_add(const char *magnet, const char *dir, int conns, char *err, size_t err
     j->id = g_next_id++;
     j->state = J_ADDING;
     j->conns = conns > 0 && conns <= DL_MAX_CONNS ? conns : TB_CONNS;
-    snprintf(j->magnet, sizeof(j->magnet), "%s", magnet);
+    j->web = web;
+    snprintf(j->link, sizeof(j->link), "%s", link);
     snprintf(j->dir, sizeof(j->dir), "%s", resolved);
-    tb_magnet_name(magnet, j->name, sizeof(j->name));
+    if (web) {
+        if (!http_url_name(link, j->name, sizeof(j->name))) host_of(link, j->name, sizeof(j->name));
+    } else {
+        tb_magnet_name(link, j->name, sizeof(j->name));
+    }
     int id = j->id;
     save_locked();
     pthread_mutex_unlock(&g_lock);
-    log_line("torbox %d: magnet link added, to %s", id, resolved);
+    log_line("torbox %d: %s added, to %s", id, web ? "a site's link" : "a magnet link", resolved);
     return id;
 }
 
@@ -602,7 +643,7 @@ int tb_pick(int id, const int *ids, int n, char *err, size_t errn)
 {
     static tb_file_t files[TB_MAX_FILES];
     char dir[FS_PATH_MAX];
-    int torrent_id = 0, conns = 0;
+    int torrent_id = 0, conns = 0, web = 0;
     pthread_mutex_lock(&g_lock);
     job_t *j = find(id);
     int ok = j && j->state == J_CHOOSE;
@@ -611,17 +652,18 @@ int tb_pick(int id, const int *ids, int n, char *err, size_t errn)
         snprintf(dir, sizeof(dir), "%s", j->dir);
         torrent_id = j->torrent_id;
         conns = j->conns;
+        web = j->web;
     }
     pthread_mutex_unlock(&g_lock);
     if (!ok) {
-        snprintf(err, errn, "this torrent is not waiting for a choice");
+        snprintf(err, errn, "this download is not waiting for a choice");
         return 0;
     }
     if (n <= 0) {
         snprintf(err, errn, "no file was chosen");
         return 0;
     }
-    int added = add_files(id, dir, conns, torrent_id, files, ids, n, err, errn);
+    int added = add_files(id, web, dir, conns, torrent_id, files, ids, n, err, errn);
     pthread_mutex_lock(&g_lock);
     j = find(id);
     if (j && added) {

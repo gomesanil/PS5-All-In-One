@@ -505,6 +505,7 @@ footer .support-foot { color: #f9a8d4; }
           <h2 data-t="new_download"></h2>
           <label for="url" data-t="link"></label>
           <textarea id="url" rows="1" spellcheck="false" autocomplete="off" placeholder="https://vik1ngf1le.online/f/xxxxxx"></textarea>
+          <label class="check" id="use-tb-row" hidden><input type="checkbox" id="use-tb"><span data-t="tb_use"></span></label>
           <label data-t="folder"></label>
           <div class="row"><div class="folder grow" id="dl-folder"></div><button class="btn" id="pick-folder" data-t="choose"></button></div>
           <div class="favs" id="dl-favs"></div>
@@ -683,9 +684,9 @@ const I18N = {
     catch_failed_closed: "The PS5's browser was not found open, so there was nowhere to look for the link.",
     catch_failed_nothing: "No file link appeared in 2 minutes. Try again and press the site's download button on the TV.",
     catch_failed_download: "A link appeared, but the site did not give the file to the PS5 Download Manager. Use \"New link\".",
-    catch_stop: "Stop", catch_take: "Download this one",
-    tb_hint: "Paste a magnet link in the box above and TorBox downloads the torrent for the PS5. It needs your TorBox API key: torbox.app, Settings, API key.",
-    tb_key: "TorBox API key", tb_save: "Save key", tb_saved: "TorBox key saved. Paste a magnet link in the box above.", tb_remove_key: "Remove key",
+    catch_stop: "Stop", catch_take: "Download this one", tb_use: "Use TorBox",
+    tb_hint: "Paste a magnet link, or tick Use TorBox under the link box, and TorBox downloads it for the PS5. It needs your TorBox API key: torbox.app, Settings, API key.",
+    tb_key: "TorBox API key", tb_save: "Save key", tb_saved: "TorBox key saved. Magnet links go through TorBox, and any other link when you tick Use TorBox.", tb_remove_key: "Remove key",
     tb_key_ok: "Key accepted.", tb_need_key: "A magnet link needs your TorBox key. Save it in the TorBox box.",
     tb_magnet: "Magnet link",
     tb_st_adding: "Sending to TorBox", tb_st_waiting: "In TorBox", tb_st_choose: "Choose", tb_st_failed: "Failed",
@@ -768,9 +769,9 @@ const I18N = {
     catch_failed_closed: "O navegador do PS5 não estava aberto, então não havia onde procurar o link.",
     catch_failed_nothing: "Nenhum link de arquivo apareceu em 2 minutos. Tente de novo e aperte o botão de baixar do site na TV.",
     catch_failed_download: "Um link apareceu, mas o site não entregou o arquivo ao PS5 Download Manager. Use \"Novo link\".",
-    catch_stop: "Parar", catch_take: "Baixar este",
-    tb_hint: "Cole um link magnet na caixa acima e o TorBox baixa o torrent para o PS5. Precisa da sua chave da API do TorBox: torbox.app, Settings, API key.",
-    tb_key: "Chave da API do TorBox", tb_save: "Salvar chave", tb_saved: "Chave do TorBox salva. Cole um link magnet na caixa acima.", tb_remove_key: "Remover chave",
+    catch_stop: "Parar", catch_take: "Baixar este", tb_use: "Usar TorBox",
+    tb_hint: "Cole um link magnet, ou marque Usar TorBox embaixo do link, e o TorBox baixa para o PS5. Precisa da sua chave da API do TorBox: torbox.app, Settings, API key.",
+    tb_key: "Chave da API do TorBox", tb_save: "Salvar chave", tb_saved: "Chave do TorBox salva. Links magnet passam pelo TorBox, e qualquer outro link quando você marca Usar TorBox.", tb_remove_key: "Remover chave",
     tb_key_ok: "Chave aceita.", tb_need_key: "Um link magnet precisa da sua chave do TorBox. Salve ela na caixa do TorBox.",
     tb_magnet: "Link magnet",
     tb_st_adding: "Enviando ao TorBox", tb_st_waiting: "No TorBox", tb_st_choose: "Escolha", tb_st_failed: "Falhou",
@@ -1104,7 +1105,7 @@ async function poll() {
     if (!langFromUser && state.lang && state.lang !== lang) { lang = state.lang; applyLang(); }
     $("ver").textContent = "v" + state.version;
     renderPhone();
-    renderDownloads(); renderJob(); renderSettings(); renderCatch(); renderTorbox();
+    renderDownloads(); renderJob(); renderSettings(); renderCatch(); renderTorbox(); renderUseTb();
     if (tab === "dl") { loadHistory(); loadExtractions(); }
     if (tab === "pkg") loadPkg();
   } catch (e) { /* offline: the next poll tries again */ }
@@ -1233,19 +1234,31 @@ $("start").onclick = async function () {
   const url = $("url").value.trim();
   if (!url) { addMsg(t("need_url"), true); return; }
   if (!dlFolder) { addMsg(t("need_folder"), true); return; }
-  const magnet = /^magnet:/i.test(url);
+  const magnet = /^magnet:/i.test(url), viaTb = magnet || (!$("use-tb-row").hidden && $("use-tb").checked);
   if (magnet && state && state.settings && !state.settings.torbox) { addMsg(t("tb_need_key"), true); $("tb-card").open = true; return; }
   $("start").disabled = true;
   try {
-    if (magnet) await api("POST", "/api/torbox", { magnet: url, dir: dlFolder, connections: parseInt($("conns").value, 10) });
+    if (viaTb) await api("POST", "/api/torbox", { link: url, dir: dlFolder, connections: parseInt($("conns").value, 10) });
     else await api("POST", "/api/downloads", Object.assign({ dir: dlFolder, connections: parseInt($("conns").value, 10) }, readLink(url)));
     $("url").value = "";
+    $("use-tb").checked = false; renderUseTb();
     addMsg(t("added"), false);
     setTimeout(function () { addMsg(""); }, 3000);
     poll();
   } catch (e) { addMsg(e.message, true); }
   $("start").disabled = false;
 };
+/* A magnet link only goes through TorBox; any other link only when asked */
+function renderUseTb() {
+  const has = !!(state && state.settings && state.settings.torbox), magnet = /^magnet:/i.test($("url").value.trim());
+  $("use-tb-row").hidden = !has;
+  $("use-tb").disabled = magnet;
+  if (magnet) $("use-tb").checked = true;
+}
+$("url").addEventListener("input", function () {
+  if (!/^magnet:/i.test($("url").value.trim()) && $("use-tb").disabled) $("use-tb").checked = false;
+  renderUseTb();
+});
 $("pick-folder").onclick = async function () {
   const path = await pickFolder(dlFolder);
   if (path) { dlFolder = path; store("ps5dm.folder", path); showFolder(); }
