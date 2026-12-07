@@ -1,4 +1,4 @@
-# PS5 Download Manager
+# PS5 All In One
 #   make test   host tests (clang)
 #   make        the PS5 payload (needs PS5_PAYLOAD_SDK)
 

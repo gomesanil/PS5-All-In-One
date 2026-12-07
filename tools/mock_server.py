@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve web/index.html with a fake PS5 Download Manager API, to work on the page without a PS5.
+"""Serve web/index.html with a fake PS5 All In One API, to work on the page without a PS5.
 
 Downloads progress by themselves; the file manager works on an in-memory tree.
 Usage: python tools/mock_server.py [port]   (default port 8130)
@@ -96,7 +96,7 @@ TORBOX = []  # magnet links waiting for TorBox: adding, waiting (progress grows)
 NEXT_ID = 4
 HISTORY_REV = 1
 EXHIST_REV = 1
-LOG = ["[12:00:00.000] main | PS5 Download Manager 0.1.0 (mock)"]
+LOG = ["[12:00:00.000] main | PS5 All In One 0.1.0 (mock)"]
 
 
 def tick():
@@ -435,7 +435,7 @@ class H(BaseHTTPRequestHandler):
 
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8130
-    print(f"mock PS5 Download Manager on http://127.0.0.1:{port}/")
+    print(f"mock PS5 All In One on http://127.0.0.1:{port}/")
     ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
 
 

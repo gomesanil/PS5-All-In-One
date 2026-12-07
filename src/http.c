@@ -12,7 +12,7 @@
 #include <unistd.h>
 
 #define MAX_HOPS    10
-#define USER_AGENT  "PS5-Download-Manager"
+#define USER_AGENT  "PS5-All-In-One"
 #define HDR_MAX     (64 * 1024)
 
 /* ---------------------------------------------------------------- parsing (both builds) */

@@ -78,8 +78,8 @@ int launcher_install(int port)
         "  \"deeplinkUri\": \"http://127.0.0.1:%d/\",\n"
         "  \"localizedParameters\": {\n"
         "    \"defaultLanguage\": \"en-US\",\n"
-        "    \"en-US\": { \"titleName\": \"PS5 Download Manager\" },\n"
-        "    \"pt-BR\": { \"titleName\": \"PS5 Download Manager\" }\n"
+        "    \"en-US\": { \"titleName\": \"PS5 All In One\" },\n"
+        "    \"pt-BR\": { \"titleName\": \"PS5 All In One\" }\n"
         "  }\n"
         "}\n", LAUNCHER_TITLE_ID, port);
 

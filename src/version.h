@@ -1,7 +1,7 @@
 #ifndef VERSION_H
 #define VERSION_H
 
-#define PSDM_NAME    "PS5 Download Manager"
+#define PSDM_NAME    "PS5 All In One"
 /* Test builds pass their own label and number (make -f ps5.mk VERSION=... BUILD_NUM=...) */
 #ifndef PSDM_VERSION
 #define PSDM_VERSION "1.3.0"

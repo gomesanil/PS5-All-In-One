@@ -100,7 +100,7 @@ static void test_web_index_state_and_security(int port, const char *root)
 
     /* act + assert */
     http_req(port, "GET", "/", host, NULL, NULL, resp, 262144);
-    check(status_of(resp) == 200 && strstr(body_of(resp), "PS5 Download Manager"), "GET / returns dashboard");
+    check(status_of(resp) == 200 && strstr(body_of(resp), "PS5 All In One"), "GET / returns dashboard");
 
     http_req(port, "GET", "/api/state", host, NULL, NULL, resp, 262144);
     const char *st = body_of(resp);

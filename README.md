@@ -1,14 +1,14 @@
-# PS5 Download Manager
+# PS5 All In One
 
-A payload for jailbroken PS5 consoles. Paste a link on a web page served by the console, and the PS5 downloads the file straight to the folder you choose, using several connections at once to go faster. It extracts archives and installs PKGs on the console too, and a small file manager on the same page moves, copies, renames and deletes files.
+A payload for jailbroken PS5 consoles, forked from [PS5 Download Manager](https://github.com/jpemendonca/PS5-Download-Manager) by `jpemendonca`. Paste a link on a web page served by the console, and the PS5 downloads the file straight to the folder you choose, using several connections at once to go faster. It also extracts archives, mounts SMB network shares, streams and installs PKGs, and includes a file manager on the same page.
 
-Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/releases/latest). Tutorial em português: [imagem passo a passo](docs/images/tutorial-pt.png).
+Download: [latest release](https://github.com/gomesanil/PS5-All-In-One/releases/latest).
 
-If PS5 Download Manager helps you, you can support it on [Ko-fi](https://ko-fi.com/jpemendonca), or with Pix on [LivePix](https://livepix.gg/jpemendonca) from Brazil. The Support button on the page shows both, with a QR code to scan from the TV.
+> Based on [jpemendonca/PS5-Download-Manager](https://github.com/jpemendonca/PS5-Download-Manager) (GPL-3.0). If the original project helps you, you can support its author on [Ko-fi](https://ko-fi.com/jpemendonca) or [LivePix](https://livepix.gg/jpemendonca).
 
 ## How to use it
 
-1. Send `PS5-Download-Manager.elf` to the PS5 with your payload loader and start it. A notification shows the address of the page.
+1. Send `PS5-All-In-One.elf` to the PS5 with your payload loader and start it. A notification shows the address of the page.
 2. Open the page from the tile in the Media tab, or go to `http://<PS5_IP>:8130` on a phone or PC on the same network. On the TV, the page shows a QR code and the address to open it on your phone, where you can paste the link instead of typing it with the controller. Both screens show the progress.
 3. On the phone or PC, paste a link, pick a folder, press Download.
 4. In the Files tab, or in the download history, extract the file if it is an archive, and move it where it belongs.
