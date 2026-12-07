@@ -25,7 +25,7 @@ int sceAppInstUtilAppInstallAll(void *);
  * *existed tells whether there was an older version of the file. */
 static int write_if_changed(const char *path, const void *data, size_t len, int *changed, int *existed)
 {
-    static char old[256 * 1024];
+    static char old[512 * 1024];
     FILE *f = fopen(path, "rb");
     if (existed) *existed = f != NULL;
     if (f) {
