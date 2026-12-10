@@ -473,18 +473,114 @@ static int is_title_installed(const char *title_id)
     if (stat(p, &st) == 0) return 1;
     snprintf(p, sizeof(p), "/system_data/priv/appmeta/%s", title_id);
     if (stat(p, &st) == 0) return 1;
+    snprintf(p, sizeof(p), "/system_data/priv/appmeta/external/%s", title_id);
+    if (stat(p, &st) == 0) return 1;
+    snprintf(p, sizeof(p), "/mnt/ext0/user/app/%s", title_id);
+    if (stat(p, &st) == 0) return 1;
+    snprintf(p, sizeof(p), "/mnt/ext1/user/app/%s", title_id);
+    if (stat(p, &st) == 0) return 1;
 #else
     (void)title_id;
 #endif
     return 0;
 }
 
-static void installed_title_name(const char *title_id, char *out, size_t n)
+static pthread_mutex_t g_dump_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct { char title_id[16]; char name[128]; } g_dump_titles[MAX_FOUND];
+static int g_ndump_titles;
+
+static void dump_title_clear(void)
+{
+    pthread_mutex_lock(&g_dump_lock);
+    g_ndump_titles = 0;
+    pthread_mutex_unlock(&g_dump_lock);
+}
+
+static void dump_title_add(const char *title_id, const char *name)
+{
+    if (!title_id || !title_id[0] || !name || !name[0]) return;
+    pthread_mutex_lock(&g_dump_lock);
+    for (int i = 0; i < g_ndump_titles; i++) {
+        if (!strcmp(g_dump_titles[i].title_id, title_id)) {
+            pthread_mutex_unlock(&g_dump_lock);
+            return;
+        }
+    }
+    if (g_ndump_titles < MAX_FOUND) {
+        snprintf(g_dump_titles[g_ndump_titles].title_id, sizeof(g_dump_titles[0].title_id), "%s", title_id);
+        snprintf(g_dump_titles[g_ndump_titles].name, sizeof(g_dump_titles[0].name), "%s", name);
+        g_ndump_titles++;
+    }
+    pthread_mutex_unlock(&g_dump_lock);
+}
+
+static void dump_title_find(const char *title_id, char *out, size_t n)
 {
     out[0] = 0;
+    if (!title_id || !title_id[0]) return;
+    pthread_mutex_lock(&g_dump_lock);
+    for (int i = 0; i < g_ndump_titles; i++) {
+        if (!strcmp(g_dump_titles[i].title_id, title_id)) {
+            snprintf(out, n, "%s", g_dump_titles[i].name);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_dump_lock);
+}
+
+static void scan_sce_sys(const char *sce_sys_dir)
+{
+    char p[FS_PATH_MAX], err[128] = "";
+    int k = snprintf(p, sizeof(p), "%s/param.json", sce_sys_dir);
+    if (k < 0 || (size_t)k >= sizeof(p)) return;
+    char *buf = calloc(1, 65536);
+    if (!buf) return;
+    size_t got = 0;
+    if (smb_is_path(p)) {
+        smb_file_t *sf = smb_open_read(p, err, sizeof(err));
+        if (sf) {
+            ssize_t r = smb_pread(sf, buf, 65535, 0);
+            if (r > 0) got = (size_t)r;
+            smb_close(sf);
+        }
+    } else {
+        FILE *f = fopen(p, "rb");
+        if (f) {
+            got = fread(buf, 1, 65535, f);
+            fclose(f);
+        }
+    }
+    if (got > 0) {
+        pkg_info_t tmp = { 0 };
+        read_param_json(buf, &tmp);
+        if (tmp.title_id[0] && tmp.name[0]) dump_title_add(tmp.title_id, tmp.name);
+    }
+    free(buf);
+}
+
+static void installed_title_name(const char *title_id, char *out, size_t n)
+{
+    dump_title_find(title_id, out, n);
+    if (out[0]) return;
 #ifdef __PROSPERO__
-    static const char *const jp[] = { "/user/appmeta/%s/param.json", "/system_data/priv/appmeta/%s/param.json", "/user/app/%s/sce_sys/param.json", NULL };
-    static const char *const sp[] = { "/user/appmeta/%s/param.sfo", "/system_data/priv/appmeta/%s/param.sfo", "/user/app/%s/sce_sys/param.sfo", NULL };
+    static const char *const jp[] = {
+        "/user/appmeta/%s/param.json",
+        "/system_data/priv/appmeta/%s/param.json",
+        "/system_data/priv/appmeta/external/%s/param.json",
+        "/user/app/%s/sce_sys/param.json",
+        "/mnt/ext0/user/app/%s/sce_sys/param.json",
+        "/mnt/ext1/user/app/%s/sce_sys/param.json",
+        NULL
+    };
+    static const char *const sp[] = {
+        "/user/appmeta/%s/param.sfo",
+        "/system_data/priv/appmeta/%s/param.sfo",
+        "/system_data/priv/appmeta/external/%s/param.sfo",
+        "/user/app/%s/sce_sys/param.sfo",
+        "/mnt/ext0/user/app/%s/sce_sys/param.sfo",
+        "/mnt/ext1/user/app/%s/sce_sys/param.sfo",
+        NULL
+    };
     char p[128];
     if (!valid_title_id(title_id)) return;
     for (int i = 0; jp[i] && !out[0]; i++) {
@@ -970,8 +1066,9 @@ static void scan_dir(const char *dir, int depth, int *left)
             if (se[i].name[0] == '.') continue;
             int k = snprintf(path, sizeof(path), "%s/%s", dir, se[i].name);
             if (k < 0 || (size_t)k >= sizeof(path)) continue;
-            if (se[i].dir && depth < SCAN_DEPTH) {
-                scan_dir(path, depth + 1, left);
+            if (se[i].dir) {
+                if (!strcasecmp(se[i].name, "sce_sys")) scan_sce_sys(path);
+                else if (depth < SCAN_DEPTH) scan_dir(path, depth + 1, left);
             } else if (!se[i].dir && is_pkg_name(se[i].name)) {
                 pkg_info_t info;
                 if (!pkg_read(path, &info, err, sizeof(err))) continue;
@@ -995,8 +1092,9 @@ static void scan_dir(const char *dir, int depth, int *left)
         int k = snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
         if (k < 0 || (size_t)k >= sizeof(path) || lstat(path, &st) != 0) continue;
         /* "user" is where the PS5 keeps the games installed on an extended drive */
-        if (S_ISDIR(st.st_mode) && depth < SCAN_DEPTH && !(depth == 1 && !strcmp(e->d_name, "user"))) {
-            scan_dir(path, depth + 1, left);
+        if (S_ISDIR(st.st_mode)) {
+            if (!strcasecmp(e->d_name, "sce_sys")) scan_sce_sys(path);
+            else if (depth < SCAN_DEPTH && !(depth == 1 && !strcmp(e->d_name, "user"))) scan_dir(path, depth + 1, left);
         } else if (S_ISREG(st.st_mode) && is_pkg_name(e->d_name)) {
             pkg_info_t info;
             if (!pkg_read(path, &info, err, sizeof(err))) continue;
@@ -1053,6 +1151,7 @@ void pkg_scan_dir(const char *path)
     }
     if (g_has_scan) pthread_join(g_scan_thread, NULL);
     g_scanning = 1;
+    dump_title_clear();
     pthread_mutex_lock(&g_lock);
     g_nfound = 0;
     snprintf(g_scan_dir, sizeof(g_scan_dir), "%s", real);
