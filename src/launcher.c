@@ -16,24 +16,35 @@
 
 #ifdef __PROSPERO__
 #include <ps5/kernel.h>
+#include <stdlib.h>
 #include "launcher_icon.h"
 
 int sceAppInstUtilInitialize(void);
 int sceAppInstUtilAppInstallAll(void *);
 
+static int file_matches(const char *path, const void *data, size_t len)
+{
+    struct stat st;
+    if (stat(path, &st) != 0 || (size_t)st.st_size != len) return 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    char *old = malloc(len);
+    size_t n = old ? fread(old, 1, len, f) : 0;
+    fclose(f);
+    int eq = old && n == len && memcmp(old, data, len) == 0;
+    free(old);
+    return eq;
+}
+
 /* Writes path only when its content differs, so an unchanged tile is not re-registered.
  * *existed tells whether there was an older version of the file. */
 static int write_if_changed(const char *path, const void *data, size_t len, int *changed, int *existed)
 {
-    static char old[512 * 1024];
-    FILE *f = fopen(path, "rb");
-    if (existed) *existed = f != NULL;
-    if (f) {
-        size_t n = fread(old, 1, sizeof(old), f);
-        fclose(f);
-        if (n == len && memcmp(old, data, len) == 0) return 0;
-    }
-    f = fopen(path, "wb");
+    struct stat st;
+    int has = stat(path, &st) == 0;
+    if (existed) *existed = has;
+    if (has && file_matches(path, data, len)) return 0;
+    FILE *f = fopen(path, "wb");
     if (!f) return -1;
     int ok = fwrite(data, 1, len, f) == len;
     if (fclose(f) != 0) ok = 0;
@@ -89,17 +100,30 @@ int launcher_install(int port)
         log_line("launcher: cannot create %s (%s)", LAUNCHER_DIR, strerror(errno));
         return 0;
     }
-    int changed = 0, param_changed = 0, param_existed = 0;
+    struct stat st;
+    int icon_changed = 0, icon_existed = 0, param_changed = 0, param_existed = 0;
+    int meta_stale = (stat("/user/appmeta/" LAUNCHER_TITLE_ID "/icon0.png", &st) == 0 &&
+                      !file_matches("/user/appmeta/" LAUNCHER_TITLE_ID "/icon0.png", LAUNCHER_ICON, LAUNCHER_ICON_LEN)) ||
+                     (stat("/system_data/priv/appmeta/" LAUNCHER_TITLE_ID "/icon0.png", &st) == 0 &&
+                      !file_matches("/system_data/priv/appmeta/" LAUNCHER_TITLE_ID "/icon0.png", LAUNCHER_ICON, LAUNCHER_ICON_LEN));
     if (write_if_changed(LAUNCHER_DIR "/sce_sys/param.json", param, (size_t)len, &param_changed, &param_existed) != 0 ||
-        write_if_changed(LAUNCHER_DIR "/sce_sys/icon0.png", LAUNCHER_ICON, LAUNCHER_ICON_LEN, &changed, NULL) != 0) {
+        write_if_changed(LAUNCHER_DIR "/sce_sys/icon0.png", LAUNCHER_ICON, LAUNCHER_ICON_LEN, &icon_changed, &icon_existed) != 0) {
         log_line("launcher: cannot write the tile files (%s)", strerror(errno));
         return 0;
     }
     /* Registered on every start, as the reference does: a tile removed from the home
      * screen comes back even when its files were left in place */
-    changed |= param_changed;
+    int changed = param_changed || icon_changed || meta_stale;
+    int needs_reinstall = (param_changed && param_existed) || (icon_changed && icon_existed) || meta_stale;
     int err = sceAppInstUtilInitialize();
-    if (!err && param_changed && param_existed) unregister_app();
+    if (!err && needs_reinstall) {
+        unregister_app();
+        mkdir("/user/app", 0700);
+        mkdir(LAUNCHER_DIR, 0755);
+        mkdir(LAUNCHER_DIR "/sce_sys", 0755);
+        write_if_changed(LAUNCHER_DIR "/sce_sys/param.json", param, (size_t)len, &param_changed, NULL);
+        write_if_changed(LAUNCHER_DIR "/sce_sys/icon0.png", LAUNCHER_ICON, LAUNCHER_ICON_LEN, &icon_changed, NULL);
+    }
     if (!err) err = register_app();
     if (err) {
         log_line("launcher: registering the tile failed (0x%08x)", (unsigned)err);
